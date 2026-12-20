@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>local.paddeck.agent-cli</string>
+	<key>CFBundleName</key>
+	<string>paddeck-agent</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>PadDeck shows your upcoming events on your iPad.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>PadDeck shows your upcoming events on your iPad.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>PadDeck shows what Music or Spotify is playing on your iPad and controls playback from it.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>PadDeck talks to your iPad over the local network.</string>
+</dict>
+</plist>

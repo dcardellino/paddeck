@@ -1,0 +1,14 @@
+# SwiftPM / Xcode
+.build/
+.swiftpm/
+DerivedData/
+build/
+*.xcodeproj/
+!Apps/*.xcodeproj/xcshareddata/
+xcuserdata/
+*.xcuserstate
+Apps/iPad/Info.plist
+Apps/Mac/Info.plist
+
+# macOS
+.DS_Store

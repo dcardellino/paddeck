@@ -1,0 +1,123 @@
+# Generate the Xcode project with `xcodegen generate` in this folder (brew install xcodegen).
+# To run on your own iPad, set DEVELOPMENT_TEAM and a bundle ID prefix of your own below.
+name: PadDeck
+options:
+  bundleIdPrefix: local.paddeck
+  deploymentTarget:
+    iOS: "15.0"
+    macOS: "13.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+packages:
+  PadDeck:
+    path: ..
+targets:
+  PadDeck:
+    type: application
+    platform: iOS
+    sources:
+      - path: iPad
+    dependencies:
+      - package: PadDeck
+        product: PadDeckKit
+    scheme:
+      testTargets:
+        - PadDeckUITests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.paddeck.PadDeck
+        TARGETED_DEVICE_FAMILY: "2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
+    info:
+      path: iPad/Info.plist
+      properties:
+        CFBundleDisplayName: PadDeck
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIStatusBarHidden: true
+        UIUserInterfaceStyle: Dark
+        NSLocalNetworkUsageDescription: PadDeck connects to the PadDeck agent on your Mac over your local network.
+        NSBonjourServices:
+          - _paddeck._tcp
+        NSCameraUsageDescription: PadDeck scans the pairing code on your Mac's screen.
+        NSCalendarsUsageDescription: The calendar widget shows your upcoming events.
+        NSCalendarsFullAccessUsageDescription: The calendar widget shows your upcoming events.
+        NSLocationWhenInUseUsageDescription: The weather widget uses your approximate location for the local forecast.
+        CFBundleURLTypes:
+          - CFBundleURLName: local.paddeck.pair
+            CFBundleURLSchemes:
+              - paddeck
+  PadDeckUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: iPadUITests
+    dependencies:
+      - target: PadDeck
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.paddeck.PadDeckUITests
+        TARGETED_DEVICE_FAMILY: "2"
+        TEST_TARGET_NAME: PadDeck
+        GENERATE_INFOPLIST_FILE: YES
+  PadDeckAgent:
+    type: application
+    platform: macOS
+    sources:
+      - path: Mac
+    dependencies:
+      - package: PadDeck
+        product: PadDeckAgentCore
+      - package: PadDeck
+        product: PadDeckKit
+      - package: PadDeck
+        product: PadDeckEditor
+    settings:
+      base:
+        PRODUCT_NAME: PadDeck Agent
+        PRODUCT_BUNDLE_IDENTIFIER: local.paddeck.agent
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Signed to run locally. A distributed build needs a Developer ID and the hardened runtime, with the
+        # Apple Events entitlement for Music and Spotify.
+        CODE_SIGN_IDENTITY: "-"
+        ENABLE_HARDENED_RUNTIME: NO
+    info:
+      path: Mac/Info.plist
+      properties:
+        CFBundleDisplayName: PadDeck Agent
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSUIElement: true
+        LSApplicationCategoryType: public.app-category.utilities
+        NSLocalNetworkUsageDescription: PadDeck Agent talks to your paired iPads over the local network.
+        NSBonjourServices:
+          - _paddeck._tcp
+        NSAppleEventsUsageDescription: PadDeck Agent shows what Music or Spotify is playing on your iPad and controls playback from it.
+        NSCalendarsUsageDescription: PadDeck Agent shows your upcoming events on your iPad.
+        NSCalendarsFullAccessUsageDescription: PadDeck Agent shows your upcoming events on your iPad.

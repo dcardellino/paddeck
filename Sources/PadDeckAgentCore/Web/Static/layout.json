@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "columns": 12,
+  "rows": 8,
+  "pages": [
+    {
+      "name": "Home",
+      "widgets": [
+        {"kind": "clock", "frame": [0, 0, 4, 3], "portrait": [0, 0, 4, 2]},
+        {"kind": "nowPlaying", "frame": [4, 0, 5, 3], "portrait": [0, 2, 8, 3]},
+        {"kind": "cpu", "frame": [9, 0, 3, 3], "portrait": [4, 0, 4, 2]},
+        {"kind": "sessions", "frame": [0, 3, 5, 5], "portrait": [0, 5, 4, 4]},
+        {"kind": "button", "frame": [5, 3, 2, 2], "portrait": [4, 5, 2, 2], "button": {"title": "Play/Pause", "icon": "playpause.fill", "color": "pink", "action": {"media": {"command": "playPause"}}}},
+        {"kind": "button", "frame": [7, 3, 2, 2], "portrait": [6, 5, 2, 2], "button": {"title": "Mic", "icon": "mic.slash.fill", "color": "red", "action": {"toggleMicMute": {}}}},
+        {"kind": "button", "frame": [5, 5, 2, 2], "portrait": [4, 7, 2, 2], "button": {"title": "Terminal", "icon": "terminal.fill", "color": "graphite", "action": {"openApp": {"bundleID": "com.apple.Terminal"}}}},
+        {"kind": "button", "frame": [7, 5, 2, 2], "portrait": [6, 7, 2, 2], "button": {"title": "Lock", "icon": "lock.fill", "color": "blue", "action": {"system": {"command": "lockScreen"}}}},
+        {"kind": "volume", "frame": [5, 7, 4, 1], "portrait": [0, 9, 8, 1]},
+        {"kind": "memory", "frame": [9, 3, 3, 2], "portrait": [0, 10, 4, 2]},
+        {"kind": "network", "frame": [9, 5, 3, 3], "portrait": [4, 10, 4, 2]}
+      ]
+    },
+    {
+      "name": "System",
+      "widgets": [
+        {"kind": "cpu", "frame": [0, 0, 5, 4], "portrait": [0, 0, 8, 3]},
+        {"kind": "memory", "frame": [5, 0, 4, 4], "portrait": [0, 3, 4, 3]},
+        {"kind": "gpu", "frame": [9, 0, 3, 4], "portrait": [4, 3, 4, 3]},
+        {"kind": "network", "frame": [0, 4, 5, 4], "portrait": [0, 6, 8, 3]},
+        {"kind": "disks", "frame": [5, 4, 4, 4], "portrait": [0, 9, 4, 3]},
+        {"kind": "system", "frame": [9, 4, 3, 4], "portrait": [4, 9, 4, 3]}
+      ]
+    },
+    {
+      "name": "Deck",
+      "widgets": [
+        {"kind": "button", "frame": [0, 0, 2, 2], "portrait": [0, 0, 2, 2], "button": {"title": "Previous", "icon": "backward.fill", "color": "pink", "action": {"media": {"command": "previous"}}}},
+        {"kind": "button", "frame": [2, 0, 2, 2], "portrait": [2, 0, 2, 2], "button": {"title": "Play/Pause", "icon": "playpause.fill", "color": "pink", "action": {"media": {"command": "playPause"}}}},
+        {"kind": "button", "frame": [4, 0, 2, 2], "portrait": [4, 0, 2, 2], "button": {"title": "Next", "icon": "forward.fill", "color": "pink", "action": {"media": {"command": "next"}}}},
+        {"kind": "button", "frame": [6, 0, 2, 2], "portrait": [6, 0, 2, 2], "button": {"title": "Quieter", "icon": "speaker.wave.1.fill", "color": "purple", "action": {"volume": {"command": {"down": {}}}}}},
+        {"kind": "button", "frame": [8, 0, 2, 2], "portrait": [0, 2, 2, 2], "button": {"title": "Louder", "icon": "speaker.wave.3.fill", "color": "purple", "action": {"volume": {"command": {"up": {}}}}}},
+        {"kind": "button", "frame": [10, 0, 2, 2], "portrait": [2, 2, 2, 2], "button": {"title": "Mute", "icon": "speaker.slash.fill", "color": "purple", "action": {"volume": {"command": {"toggleMute": {}}}}}},
+        {"kind": "button", "frame": [0, 2, 2, 2], "portrait": [4, 2, 2, 2], "button": {"title": "Mic", "icon": "mic.slash.fill", "color": "red", "action": {"toggleMicMute": {}}}},
+        {"kind": "button", "frame": [2, 2, 2, 2], "portrait": [6, 2, 2, 2], "button": {"title": "Screenshot", "icon": "camera.viewfinder", "color": "teal", "action": {"keystroke": {"combo": {"key": "4", "modifiers": ["command", "shift"]}}}}},
+        {"kind": "button", "frame": [4, 2, 2, 2], "portrait": [0, 4, 2, 2], "button": {"title": "Mission Control", "icon": "rectangle.3.group", "color": "teal", "action": {"keystroke": {"combo": {"key": "up", "modifiers": ["control"]}}}}},
+        {"kind": "button", "frame": [6, 2, 2, 2], "portrait": [2, 4, 2, 2], "button": {"title": "Spotlight", "icon": "magnifyingglass", "color": "teal", "action": {"keystroke": {"combo": {"key": "space", "modifiers": ["command"]}}}}},
+        {"kind": "button", "frame": [8, 2, 2, 2], "portrait": [4, 4, 2, 2], "button": {"title": "Lock", "icon": "lock.fill", "color": "blue", "action": {"system": {"command": "lockScreen"}}}},
+        {"kind": "button", "frame": [10, 2, 2, 2], "portrait": [6, 4, 2, 2], "button": {"title": "Display off", "icon": "moon.fill", "color": "blue", "action": {"system": {"command": "sleepDisplay"}}}},
+        {"kind": "button", "frame": [0, 4, 2, 2], "portrait": [0, 6, 2, 2], "button": {"title": "Terminal", "icon": "terminal.fill", "color": "graphite", "action": {"openApp": {"bundleID": "com.apple.Terminal"}}}},
+        {"kind": "button", "frame": [2, 4, 2, 2], "portrait": [2, 6, 2, 2], "button": {"title": "Safari", "icon": "safari.fill", "color": "graphite", "action": {"openApp": {"bundleID": "com.apple.Safari"}}}},
+        {"kind": "button", "frame": [4, 4, 2, 2], "portrait": [4, 6, 2, 2], "button": {"title": "Finder", "icon": "folder.fill", "color": "graphite", "action": {"openApp": {"bundleID": "com.apple.finder"}}}},
+        {"kind": "button", "frame": [6, 4, 2, 2], "portrait": [6, 6, 2, 2], "button": {"title": "Music", "icon": "music.note", "color": "graphite", "action": {"openApp": {"bundleID": "com.apple.Music"}}}},
+        {"kind": "button", "frame": [8, 4, 2, 2], "portrait": [0, 8, 2, 2], "button": {"title": "Shortcuts", "icon": "square.stack.3d.up.fill", "color": "graphite", "action": {"openApp": {"bundleID": "com.apple.shortcuts"}}}},
+        {"kind": "button", "frame": [10, 4, 2, 2], "portrait": [2, 8, 2, 2], "button": {"title": "GitHub", "icon": "chevron.left.forwardslash.chevron.right", "color": "graphite", "action": {"openURL": {"url": "https://github.com"}}}},
+        {"kind": "timer", "frame": [0, 6, 4, 2], "portrait": [4, 8, 4, 2], "timerMinutes": 25},
+        {"kind": "volume", "frame": [4, 6, 8, 2], "portrait": [0, 10, 8, 2]}
+      ]
+    },
+    {
+      "name": "AI",
+      "widgets": [
+        {"kind": "sessions", "frame": [0, 0, 8, 8], "portrait": [0, 0, 8, 7]},
+        {"kind": "aiUsage", "frame": [8, 0, 4, 4], "portrait": [0, 7, 8, 3]},
+        {"kind": "timer", "frame": [8, 4, 4, 2], "portrait": [0, 10, 4, 2], "timerMinutes": 25},
+        {"kind": "button", "frame": [8, 6, 2, 2], "portrait": [4, 10, 2, 2], "button": {"title": "Terminal", "icon": "terminal.fill", "color": "graphite", "action": {"openApp": {"bundleID": "com.apple.Terminal"}}}},
+        {"kind": "button", "frame": [10, 6, 2, 2], "portrait": [6, 10, 2, 2], "button": {"title": "Escape", "icon": "escape", "color": "orange", "action": {"keystroke": {"combo": {"key": "escape", "modifiers": []}}}}}
+      ]
+    },
+    {
+      "name": "Today",
+      "widgets": [
+        {"kind": "clock", "frame": [0, 0, 6, 3], "portrait": [0, 0, 8, 2]},
+        {"kind": "weather", "frame": [6, 0, 6, 3], "portrait": [0, 2, 8, 2]},
+        {"kind": "calendar", "frame": [0, 3, 6, 5], "portrait": [0, 7, 8, 3]},
+        {"kind": "nowPlaying", "frame": [6, 3, 6, 3], "portrait": [0, 4, 8, 3]},
+        {"kind": "timer", "frame": [6, 6, 6, 2], "portrait": [0, 10, 8, 2], "timerMinutes": 25}
+      ]
+    }
+  ]
+}
