@@ -68,12 +68,11 @@ struct MenuContent: View {
             Divider()
             section("Screens") {
                 HStack {
-                    Text("Pages, widgets and buttons on the iPad.").foregroundColor(.secondary)
+                    Text("Pages, widgets and buttons on the iPad.")
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer()
-                    Button("Customize…") {
-                        openWindow(id: "screens")
-                        NSApp.activate(ignoringOtherApps: true)
-                    }
+                    Button("Customize…") { show("screens") }
                 }
             }
             if let google = controller.googleStatus {
@@ -130,6 +129,7 @@ struct MenuContent: View {
         }
         .padding(16)
         .frame(width: 340)
+        .background(WindowReader { MenuBarPanel.shared.window = $0 })
         .task {
             // Permissions can change in System Settings while the panel is open.
             while !Task.isCancelled {
@@ -186,13 +186,11 @@ struct MenuContent: View {
             HStack {
                 Text(text)
                     .foregroundColor(again ? .orange : .secondary)
-                    .lineLimit(1)
+                    .lineLimit(status.account != nil && !again ? 1 : nil)
                     .truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer()
-                Button(button) {
-                    openWindow(id: "google")
-                    NSApp.activate(ignoringOtherApps: true)
-                }
+                Button(button) { show("google") }
             }
             if status.account != nil, !again, let problem = status.problem {
                 Text(problem)
@@ -234,12 +232,18 @@ struct MenuContent: View {
             }
             Button {
                 controller.startPairing()
-                openWindow(id: "pair")
-                NSApp.activate(ignoringOtherApps: true)
+                show("pair")
             } label: {
                 Label("Pair an iPad…", systemImage: "qrcode")
             }
         }
+    }
+
+    /// Opens one of the app's windows in front, and closes the panel so it doesn't stay on top of it.
+    private func show(_ id: String) {
+        openWindow(id: id)
+        NSApp.activate(ignoringOtherApps: true)
+        MenuBarPanel.shared.close()
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -248,6 +252,68 @@ struct MenuContent: View {
                 .font(.caption.weight(.semibold))
                 .foregroundColor(.secondary)
             content()
+        }
+    }
+}
+
+/// The menu-bar panel. SwiftUI keeps a window-style menu-bar extra open in front of a window opened from it, and has
+/// no way to close it. Closing its window directly isn't enough: the menu bar still thinks it's open, and the next click
+/// on the icon does nothing. So this ends it the way a click on the icon does. Both ways use AppKit internals, looked up
+/// at run time; where they're missing the panel just stays open.
+@MainActor
+final class MenuBarPanel {
+    static let shared = MenuBarPanel()
+    weak var window: NSWindow?
+
+    func close() {
+        guard let window, window.isVisible, let item = Self.statusItem() else { return }
+        // macOS 27 and later: the open panel is an "expanded interface session" of the status item.
+        if let session = item.object(for: "expandedInterfaceSession"), session.responds(to: NSSelectorFromString("cancel")) {
+            _ = session.perform(NSSelectorFromString("cancel"))
+            return
+        }
+        // Earlier: SwiftUI handles a click on the icon's button.
+        item.button?.performClick(nil)
+    }
+
+    /// The app's status item. AppKit doesn't list them, but each sits in a status-bar window that knows its item.
+    private static func statusItem() -> NSStatusItem? {
+        NSApp.windows.lazy
+            .filter { $0.className.contains("StatusBarWindow") }
+            .compactMap { $0.object(for: "statusItem") as? NSStatusItem }
+            .first { $0.button?.window != nil }
+    }
+}
+
+private extension NSObject {
+    /// An object property AppKit doesn't publish, or nil if this object has no such property.
+    func object(for name: String) -> NSObject? {
+        let getter = NSSelectorFromString(name)
+        guard responds(to: getter) else { return nil }
+        return perform(getter)?.takeUnretainedValue() as? NSObject
+    }
+}
+
+/// Reports the window a SwiftUI view ends up in.
+struct WindowReader: NSViewRepresentable {
+    let found: @MainActor (NSWindow?) -> Void
+
+    func makeNSView(context: Context) -> NSView { Reader(found: found) }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    final class Reader: NSView {
+        let found: @MainActor (NSWindow?) -> Void
+
+        init(found: @escaping @MainActor (NSWindow?) -> Void) {
+            self.found = found
+            super.init(frame: .zero)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            found(window)
         }
     }
 }
