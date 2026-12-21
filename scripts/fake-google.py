@@ -4,7 +4,8 @@
     scripts/fake-google.py PORT_FILE
 
 Listens on 127.0.0.1 on a port the system picks and writes the port to PORT_FILE. It accepts the refresh token
-"ui-test-refresh" and serves an inbox with three unread conversations and two calendars' events, timed from now.
+"ui-test-refresh" and serves an inbox with three unread conversations and the events of three calendars (two ticked
+in Google Calendar, one not), timed from now.
 Run the agent with --google-api http://127.0.0.1:PORT/ and a google.json signed in with that refresh token.
 """
 import json
@@ -33,6 +34,8 @@ CALENDARS = [
     {"id": "jane@example.com", "summary": "jane@example.com", "summaryOverride": "Jane",
      "backgroundColor": "#9fe1e7", "primary": True, "selected": True},
     {"id": "team@group.calendar.google.com", "summary": "Team", "backgroundColor": "#f83a22", "selected": True},
+    # Not ticked in Google Calendar: read only for a widget that chose it.
+    {"id": "holidays@group.v.calendar.google.com", "summary": "Holidays", "backgroundColor": "#16a765"},
 ]
 
 
@@ -45,6 +48,8 @@ def events(calendar, start):
     if calendar == "team@group.calendar.google.com":
         return [{"id": "review", "status": "confirmed", "summary": "Design review", "location": "Room 4",
                  "start": at(150), "end": at(210)}]
+    if calendar == "holidays@group.v.calendar.google.com":
+        return [{"id": "market", "status": "confirmed", "summary": "Holiday market", "start": at(240), "end": at(300)}]
     return []
 
 

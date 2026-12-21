@@ -41,10 +41,15 @@ struct PadDeckAgentApp: App {
 /// The screen editor, or why it can't open.
 struct ScreenEditorWindow: View {
     @EnvironmentObject private var controller: AgentController
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         if let storage = controller.screenStorage {
-            ScreenEditor(storage: storage, allowsShellCommands: controller.allowShellActions)
+            ScreenEditor(storage: storage, allowsShellCommands: controller.allowShellActions,
+                         calendars: controller.calendarProvider {
+                             openWindow(id: "google")
+                             NSApp.activate(ignoringOtherApps: true)
+                         })
                 .frame(minWidth: 980, minHeight: 620)
         } else {
             Text(controller.problem ?? "PadDeck couldn't start, so its screens can't be changed.")

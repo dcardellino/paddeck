@@ -180,17 +180,20 @@ public struct PanelWidget: Codable, Sendable, Identifiable, Equatable {
     public var portrait: GridRect
     public var button: PanelButton?
     public var timerMinutes: Int?
+    /// The calendars a Calendar widget shows, as `CalendarID`s. Nil shows them all.
+    public var calendars: [String]?
 
     public init(kind: String, frame: GridRect, portrait: GridRect, button: PanelButton? = nil,
-                timerMinutes: Int? = nil) {
+                timerMinutes: Int? = nil, calendars: [String]? = nil) {
         self.kind = kind
         self.frame = frame
         self.portrait = portrait
         self.button = button
         self.timerMinutes = timerMinutes
+        self.calendars = calendars
     }
 
-    enum CodingKeys: String, CodingKey { case kind, frame, portrait, button, timerMinutes }
+    enum CodingKeys: String, CodingKey { case kind, frame, portrait, button, timerMinutes, calendars }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -200,6 +203,7 @@ public struct PanelWidget: Codable, Sendable, Identifiable, Equatable {
         portrait = try container.decodeIfPresent(GridRect.self, forKey: .portrait) ?? frame
         button = try container.decodeIfPresent(PanelButton.self, forKey: .button)
         timerMinutes = try container.decodeIfPresent(Int.self, forKey: .timerMinutes)
+        calendars = try container.decodeIfPresent([String].self, forKey: .calendars)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -208,12 +212,13 @@ public struct PanelWidget: Codable, Sendable, Identifiable, Equatable {
         try container.encode(frame, forKey: .frame)
         try container.encode(portrait, forKey: .portrait)
         try container.encodeIfPresent(timerMinutes, forKey: .timerMinutes)
+        try container.encodeIfPresent(calendars, forKey: .calendars)
         try container.encodeIfPresent(button, forKey: .button)
     }
 
     public static func == (lhs: PanelWidget, rhs: PanelWidget) -> Bool {
         lhs.kind == rhs.kind && lhs.frame == rhs.frame && lhs.portrait == rhs.portrait && lhs.button == rhs.button
-            && lhs.timerMinutes == rhs.timerMinutes
+            && lhs.timerMinutes == rhs.timerMinutes && lhs.calendars == rhs.calendars
     }
 
     public func rect(in orientation: PanelOrientation) -> GridRect {
@@ -487,6 +492,9 @@ enum JSONText {
         var fields = ["\"kind\": \(string(widget.kind))", "\"frame\": \(rect(widget.frame))",
                       "\"portrait\": \(rect(widget.portrait))"]
         if let minutes = widget.timerMinutes { fields.append("\"timerMinutes\": \(minutes)") }
+        if let calendars = widget.calendars {
+            fields.append("\"calendars\": [" + calendars.map(string).joined(separator: ", ") + "]")
+        }
         if let button = widget.button {
             let action = (try? JSONEncoder().encode(button.action))
                 .flatMap { try? JSONSerialization.jsonObject(with: $0) }

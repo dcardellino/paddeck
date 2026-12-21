@@ -221,7 +221,7 @@ function clock() {
 
 function timer(spec, ctx) {
   const initial = Math.min(180, Math.max(1, Math.round(Number(spec.timerMinutes) || 25))) * 60;
-  const model = { duration: initial, remaining: initial, endsAt: null, done: false };
+  const model = { duration: initial, remaining: initial, endsAt: null, done: false, doneAt: 0 };
   const display = h('div', { class: 'timer-time' });
   const toggle = h('button', { class: 'round-button primary' });
   const reset = h('button', { class: 'round-button', 'aria-label': 'Reset' }, icon('arrow.clockwise'));
@@ -277,11 +277,15 @@ function timer(spec, ctx) {
   render();
   return {
     el,
+    // Running, paused, or done a moment ago: a reload (when PadDeck was updated) waits, it would lose that.
+    busy: () => model.endsAt !== null
+      || (model.done ? Date.now() - model.doneAt < 10 * 60 * 1000 : model.remaining < model.duration),
     tick(now) {
       if (model.endsAt && left(now) <= 0) {
         model.endsAt = null;
         model.remaining = 0;
         model.done = true;
+        model.doneAt = now;
         chime();
         ctx.toast('The timer is done.');
       }
@@ -295,6 +299,13 @@ function calendar(spec, ctx) {
   const el = h('div', { class: 'card w-calendar' }, head('Calendar', 'calendar', 'c-calendar'), body);
   let last = null;
   let renderedAt = 0;
+  // The calendars chosen in the Mac's screen editor ('mac:…' and 'google:…'), or all of them without a list: all of
+  // the Mac's, and the Google calendars ticked in Google Calendar. (The Mac reads others when a widget chooses them.)
+  const chosen = Array.isArray(spec.calendars) ? new Set(spec.calendars) : null;
+  const showsMac = !chosen || [...chosen].some((id) => String(id).startsWith('mac:'));
+  const showsGoogle = !chosen || [...chosen].some((id) => String(id).startsWith('google:'));
+  const shows = (event) => (chosen ? [event.calendarID, ...(event.alsoIn ?? [])].some((id) => chosen.has(id))
+    : !event.onlyIfChosen);
 
   function row(event, now) {
     const color = /^#[0-9a-f]{6}$/i.test(event.color ?? '') ? event.color : null;
@@ -316,14 +327,28 @@ function calendar(spec, ctx) {
       replace(body, h('div', { class: 'empty' }, waiting(state)));
       return;
     }
-    const google = snapshot.google ?? 'notConnected';
-    if (google !== 'notConnected' && snapshot.access !== 'granted') {
+    if (chosen && !chosen.size) {
+      replace(body, h('div', { class: 'empty' }, 'No calendars are chosen for this widget. Choose some on the Mac, in '
+        + 'PadDeck’s screen editor.'));
+      return;
+    }
+    if (!showsMac && !showsGoogle) {
+      replace(body, h('div', { class: 'empty' }, 'The calendars chosen for this widget aren’t on the Mac or in Google.'));
+      return;
+    }
+    // A source this widget doesn't show counts as not there.
+    const google = showsGoogle ? (snapshot.google ?? 'notConnected') : 'notConnected';
+    if (!showsMac && google === 'notConnected') {
+      replace(body, h('div', { class: 'empty' }, 'Google isn’t connected. Connect it on the Mac, in PadDeck’s menu.'));
+      return;
+    }
+    if (google !== 'notConnected' && (!showsMac || snapshot.access !== 'granted')) {
       // Google's calendars, without the Mac's.
       if (google === 'ok' && !snapshot.googleUpdated) {
         replace(body, h('div', { class: 'empty' }, 'Reading Google Calendar…'));
         return;
       }
-      if (google !== 'ok' && !snapshot.events.length) {
+      if (google !== 'ok' && !snapshot.events.some(shows)) {
         replace(body, h('div', { class: 'empty' }, h('p', null, googleTrouble(google, 'Google Calendar')),
           snapshot.googleProblem ? h('p', { class: 'small' }, snapshot.googleProblem) : null));
         return;
@@ -355,13 +380,13 @@ function calendar(spec, ctx) {
   }
 
   function renderEvents(snapshot, now, google) {
-    const events = snapshot.events.filter((event) => event.end > now)
+    const events = snapshot.events.filter((event) => event.end > now && shows(event))
       .sort((a, b) => (b.isAllDay - a.isAllDay) || (a.start - b.start));
     // Google's calendars connected but not read this time: say so under what's shown.
     const note = google !== 'notConnected' && google !== 'ok'
       ? h('div', { class: 'cal-note' }, googleTrouble(google, 'Google Calendar')) : null;
-    // Connected to Google without the Mac's calendars: offer them too.
-    const addMac = google !== 'notConnected' && snapshot.access === 'notDetermined'
+    // Connected to Google without the Mac's calendars: offer them too, unless this widget shows only Google's.
+    const addMac = showsMac && google !== 'notConnected' && snapshot.access === 'notDetermined'
       ? h('button', {
         class: 'link-button cal-add',
         onclick: () => {

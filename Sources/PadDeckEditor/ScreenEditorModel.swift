@@ -32,6 +32,24 @@ public struct ScreenStorage: Sendable {
     }
 }
 
+/// Where the editor gets the calendars a Calendar widget can show. The menu-bar app connects it to the agent.
+public struct CalendarProvider {
+    /// Lists them, without asking macOS for access.
+    public var list: @Sendable () async -> CalendarChoices
+    /// Asks macOS whether PadDeck may read this Mac's calendars: macOS shows its prompt on the Mac.
+    public var requestMacAccess: @Sendable () async -> Void
+    /// Opens the window that connects Google.
+    public var setUpGoogle: @MainActor () -> Void
+
+    public init(list: @escaping @Sendable () async -> CalendarChoices,
+                requestMacAccess: @escaping @Sendable () async -> Void = {},
+                setUpGoogle: @escaping @MainActor () -> Void = {}) {
+        self.list = list
+        self.requestMacAccess = requestMacAccess
+        self.setUpGoogle = setUpGoogle
+    }
+}
+
 /// The editor's state. Every change can be undone and is saved a moment later, so the iPads follow along.
 @MainActor
 public final class ScreenEditorModel: ObservableObject {
@@ -49,8 +67,13 @@ public final class ScreenEditorModel: ObservableObject {
     @Published public var notice: String?
     /// Whether the agent runs shell-command buttons (a setting in the menu).
     @Published public var allowsShellCommands: Bool
+    /// The calendars a Calendar widget can show, once listed.
+    @Published public private(set) var calendarChoices: CalendarChoices?
 
     private let storage: ScreenStorage
+    private let calendars: CalendarProvider?
+    /// Counts listings of the calendars: the newest one's answer is the one shown.
+    private var calendarListings = 0
     private var undoStack: [PanelLayout] = []
     private var redoStack: [PanelLayout] = []
     private var lastChange: (key: String, at: Date)?
@@ -59,8 +82,10 @@ public final class ScreenEditorModel: ObservableObject {
     /// How long after a change it's saved, in nanoseconds: typing a title saves once, not on every key.
     var saveDelay: UInt64 = 400_000_000
 
-    public init(storage: ScreenStorage, allowsShellCommands: Bool = false) {
+    /// `calendars` gives the calendars a Calendar widget can show: the menu-bar app asks the agent.
+    public init(storage: ScreenStorage, allowsShellCommands: Bool = false, calendars: CalendarProvider? = nil) {
         self.storage = storage
+        self.calendars = calendars
         let loaded = storage.load()
         layout = loaded.layout
         isCustom = loaded.isCustom
@@ -235,6 +260,72 @@ public final class ScreenEditorModel: ObservableObject {
         } else {
             notice = "There's no room for it on “\(name)”."
         }
+    }
+
+    // MARK: Calendars
+
+    /// Lists the calendars there are to choose from, again.
+    public func refreshCalendarChoices() async {
+        guard let calendars else { return }
+        calendarListings += 1
+        let listing = calendarListings
+        let choices = await calendars.list()
+        if listing == calendarListings { calendarChoices = choices }
+    }
+
+    /// Asks macOS whether PadDeck may read this Mac's calendars (macOS shows its prompt), then lists them again.
+    public func requestMacCalendarAccess() async {
+        guard let calendars else { return }
+        await calendars.requestMacAccess()
+        await refreshCalendarChoices()
+    }
+
+    /// Opens the window that connects Google.
+    public func setUpGoogle() {
+        calendars?.setUpGoogle()
+    }
+
+    /// Shows every calendar on a Calendar widget, or starts choosing, with the calendars it shows now.
+    public func setShowsAllCalendars(_ all: Bool, widget id: UUID) {
+        let shownByAll = calendarChoices?.shownByAll ?? []
+        updateWidget(id) { widget in
+            if all {
+                widget.calendars = nil
+            } else if widget.calendars == nil {
+                widget.calendars = shownByAll
+            }
+        }
+    }
+
+    /// Adds a calendar to the ones a Calendar widget shows, or takes it away.
+    public func setCalendar(_ calendarID: String, shown: Bool, widget id: UUID) {
+        let choices = calendarChoices
+        updateWidget(id) { widget in
+            var chosen = (widget.calendars ?? choices?.shownByAll ?? []).filter { $0 != calendarID }
+            if shown { chosen.append(calendarID) }
+            // In the order they're listed in; ones that aren't listed stay, at the end.
+            let listed = choices?.calendars.map(\.id) ?? []
+            widget.calendars = listed.filter(chosen.contains) + chosen.filter { !listed.contains($0) }
+        }
+    }
+
+    /// The calendars a widget chose that are gone: their account was listed, and they weren't in it.
+    public func missingCalendars(widget id: UUID) -> [String] {
+        guard let chosen = widget(id)?.calendars, let choices = calendarChoices else { return [] }
+        let listed = Set(choices.calendars.map(\.id))
+        return chosen.filter { calendarID in
+            if listed.contains(calendarID) { return false }
+            // Otherwise it may only be out of reach for now.
+            if CalendarID.isMac(calendarID) { return choices.macAccess == .granted }
+            if CalendarID.isGoogle(calendarID) { return choices.google == .ok }
+            return true
+        }
+    }
+
+    public func forgetMissingCalendars(widget id: UUID) {
+        let missing = Set(missingCalendars(widget: id))
+        guard !missing.isEmpty else { return }
+        updateWidget(id) { $0.calendars?.removeAll { missing.contains($0) } }
     }
 
     // MARK: Pages

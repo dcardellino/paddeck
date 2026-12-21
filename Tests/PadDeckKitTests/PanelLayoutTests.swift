@@ -45,6 +45,35 @@ struct PanelLayoutTests {
         #expect(throws: (any Error).self) { try PanelLayout(data: Data(#"{"pages": [{"widgets": [{"kind": "clock", "frame": [0, 0, 4]}]}]}"#.utf8)) }
     }
 
+    /// A Calendar widget shows all calendars, or the ones chosen for it; the agent reads what any widget shows.
+    @Test func calendarWidgetsChooseCalendars() throws {
+        let layout = try PanelLayout(data: Data("""
+        {"pages": [{"name": "Days", "widgets": [
+          {"kind": "calendar", "frame": [0, 0, 6, 5], "calendars": ["google:team@group.calendar.google.com", "mac:A1"]},
+          {"kind": "calendar", "frame": [6, 0, 6, 5], "calendars": []},
+          {"kind": "clock", "frame": [0, 5, 4, 3], "calendars": ["mac:ignored"]}
+        ]}, {"name": "More", "widgets": [{"kind": "calendar", "frame": [0, 0, 6, 5]}]}]}
+        """.utf8))
+        let widgets = layout.pages[0].widgets
+        #expect(widgets[0].calendars == ["google:team@group.calendar.google.com", "mac:A1"])
+        #expect(widgets[1].calendars == [])
+        #expect(layout.pages[1].widgets[0].calendars == nil)
+        let text = String(decoding: layout.fileData(), as: UTF8.self)
+        #expect(text.contains(#"{"kind": "calendar", "frame": [0, 0, 6, 5], "portrait": [0, 0, 6, 5], "calendars": ["google:team@group.calendar.google.com", "mac:A1"]}"#))
+        #expect(text.contains(#""calendars": []"#))
+        #expect(text.contains(#"{"kind": "calendar", "frame": [0, 0, 6, 5], "portrait": [0, 0, 6, 5]}"#))
+        #expect(try PanelLayout(data: layout.fileData()) == layout)
+        var changed = layout
+        changed.pages[0].widgets[1].calendars = ["mac:A1"]
+        #expect(changed != layout)
+
+        #expect(CalendarSelection(layout) == CalendarSelection(
+            all: true, chosen: ["google:team@group.calendar.google.com", "mac:A1"]))
+        #expect(CalendarSelection(PanelLayout(pages: [layout.pages[0]])).all == false)
+        #expect(CalendarSelection(PanelLayout(pages: [PanelPage(name: "Empty")])) == CalendarSelection())
+        #expect(CalendarSelection(try PanelLayout(data: Data(contentsOf: Self.builtInURL))) == .everything)
+    }
+
     @Test func findsWhatWouldLookWrong() {
         let layout = PanelLayout(pages: [
             PanelPage(name: "Home", widgets: [

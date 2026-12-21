@@ -75,9 +75,13 @@ public struct AgentWelcome: Codable, Sendable, Equatable {
     public var capabilities: AgentCapabilities
     /// The ETag of the web panel's current `/layout.json`, so a panel that reconnects sees whether its screens changed.
     public var layoutTag: String?
+    /// The version of the web panel's files the agent serves (a digest), so a panel that reconnects after PadDeck was
+    /// updated sees that it runs older ones, and reloads.
+    public var panelTag: String?
 
     public init(agentID: String, agentName: String, agentVersion: String, protocolVersion: Int = PadDeck.protocolVersion,
-                machine: MachineInfo, capabilities: AgentCapabilities, layoutTag: String? = nil) {
+                machine: MachineInfo, capabilities: AgentCapabilities, layoutTag: String? = nil,
+                panelTag: String? = nil) {
         self.agentID = agentID
         self.agentName = agentName
         self.agentVersion = agentVersion
@@ -85,6 +89,7 @@ public struct AgentWelcome: Codable, Sendable, Equatable {
         self.machine = machine
         self.capabilities = capabilities
         self.layoutTag = layoutTag
+        self.panelTag = panelTag
     }
 }
 
