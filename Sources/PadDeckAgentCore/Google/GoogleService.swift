@@ -53,6 +53,10 @@ public actor GoogleService {
     private var refreshing: Task<GoogleTokens, Error>?
     private var mail = MailSnapshot(state: .notConnected)
     private var calendar = GoogleCalendarUpdate(state: .notConnected)
+    /// The calendars `calendar` has the events of.
+    private var calendarRead = CalendarSelection.everything
+    /// The calendar list as last read, for the screen editor.
+    private var calendarList: (account: String, calendars: [GoogleCalendarReader.Entry])?
     /// Messages read before, by ID: their headers don't change.
     private var known: [String: MailMessage] = [:]
     private var signIn: GoogleSignIn?
@@ -124,6 +128,12 @@ public actor GoogleService {
     public nonisolated func setInterest(mail: Bool, calendar: Bool) {
         guard interest.set(mail: mail, calendar: calendar) else { return }
         Task { await self.updateLoops() }
+    }
+
+    /// Which calendars the screens show. The newest call wins, whatever order its work runs in.
+    public nonisolated func setCalendarSelection(_ selection: CalendarSelection) {
+        guard interest.setCalendars(selection) else { return }
+        Task { await self.calendarSelectionChanged() }
     }
 
     public func status() -> GoogleStatus {
@@ -263,18 +273,23 @@ public actor GoogleService {
     /// Reads the calendars, unless they were read moments ago.
     func refreshCalendar(force: Bool = false) async {
         guard let account, account.rejected == nil, account.allowsCalendar else { return }
-        if !force, calendar.state == .ok, let updated = calendar.updated,
+        let selection = interest.calendars
+        if !force, calendar.state == .ok, let updated = calendar.updated, calendarRead == selection,
            Date().timeIntervalSince(updated) < freshness {
             return
         }
         let reader = GoogleCalendarReader(http: http, endpoints: endpoints)
         let window = Self.window(now: Date())
         do {
-            let events = try await withAccessToken { token in
-                try await reader.read(token: token, from: window.start, to: window.end)
+            let read = try await withAccessToken { token in
+                try await reader.read(token: token, from: window.start, to: window.end, selection: selection)
             }
             guard self.account == account else { return }
-            calendar = GoogleCalendarUpdate(state: .ok, account: account.email, events: events, updated: Date())
+            calendarList = (account.email, read.calendars)
+            // The screens changed meanwhile: the read for the new ones says what to show.
+            guard interest.calendars == selection else { return }
+            calendar = GoogleCalendarUpdate(state: .ok, account: account.email, events: read.events, updated: Date())
+            calendarRead = selection
         } catch {
             guard self.account == account, !(error is CancellationError) else { return }
             if rejected(error, account: account) { return }
@@ -282,6 +297,34 @@ public actor GoogleService {
         }
         hooks.publish(calendar)
         publishStatus()
+    }
+
+    /// Reads the calendars for new screens right away, while an iPad shows them.
+    private func calendarSelectionChanged() async {
+        guard running, interest.value.calendar else { return }
+        await refreshCalendar(force: true)
+    }
+
+    /// The Google calendars there are to choose from, for the screen editor: read now, or as last read when Google
+    /// can't be reached.
+    public func calendarChoices() async -> (state: GoogleState, account: String?, calendars: [CalendarChoice],
+                                            problem: String?) {
+        guard let account else { return (.notConnected, nil, [], nil) }
+        let initial = Self.initialCalendar(account)
+        guard initial.state == .ok else { return (initial.state, account.email, [], initial.problem) }
+        let reader = GoogleCalendarReader(http: http, endpoints: endpoints)
+        do {
+            let calendars = try await withAccessToken { token in try await reader.list(token: token) }
+            guard self.account == account else { return await calendarChoices() }
+            calendarList = (account.email, calendars)
+            return (.ok, account.email, GoogleCalendarReader.choices(calendars, account: account.email), nil)
+        } catch {
+            guard self.account == account else { return await calendarChoices() }
+            if rejected(error, account: account) { return (calendar.state, account.email, [], calendar.problem) }
+            let (state, problem) = Self.describe(error)
+            let known = calendarList?.account == account.email ? calendarList?.calendars ?? [] : []
+            return (state, account.email, GoogleCalendarReader.choices(known, account: account.email), problem)
+        }
     }
 
     /// What's left of today, and tomorrow: the same as the Mac's calendars.
@@ -365,6 +408,7 @@ public actor GoogleService {
             access = nil
             known = [:]
         }
+        if account?.email != self.account?.email { calendarList = nil }
         self.account = account
         mail = Self.initialMail(account)
         calendar = Self.initialCalendar(account)
@@ -440,13 +484,25 @@ final class GoogleHooks: @unchecked Sendable {
     func publish(_ status: GoogleStatus) { lock.withLock { self.status }?(status) }
 }
 
-/// Which services iPads show, set from the agent's queue.
+/// Which services iPads show, and which calendars the screens show, set from the agent's queue.
 final class GoogleInterest: @unchecked Sendable {
     private let lock = NSLock()
     private var mail = false
     private var calendar = false
+    private var selection = CalendarSelection.everything
 
     var value: (mail: Bool, calendar: Bool) { lock.withLock { (mail, calendar) } }
+
+    var calendars: CalendarSelection { lock.withLock { selection } }
+
+    /// Returns whether it changed.
+    func setCalendars(_ selection: CalendarSelection) -> Bool {
+        lock.withLock {
+            guard selection != self.selection else { return false }
+            self.selection = selection
+            return true
+        }
+    }
 
     /// Returns whether anything changed.
     func set(mail: Bool, calendar: Bool) -> Bool {

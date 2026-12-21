@@ -61,8 +61,8 @@ macOS asks for a few permissions, each only when it's needed:
 - **Accessibility**: buttons that press key combinations or media keys.
 - **Automation**: reading Now Playing from Music and Spotify (`--no-media` turns this off).
 - **Calendars**: only once you tap **Show calendar** (or, with Google connected, **Also show this Mac's calendars**)
-  in the panel's calendar widget. `--no-calendar` leaves the Mac's calendars out. Google's calendars don't need this
-  permission.
+  in the panel's calendar widget, or **Allow Access…** in a Calendar widget's settings in the screen editor.
+  `--no-calendar` leaves the Mac's calendars out. Google's calendars don't need this permission.
 
 ### The native iPad app
 
@@ -88,6 +88,10 @@ selected page in the middle, drawn the way the iPad shows it:
   link, run a shortcut from the Shortcuts app, press keys (record them, or pick the modifiers and the key), control
   media or volume, mute the microphone, lock the Mac or turn off the display, or run a shell command (only when
   **Allow shell-command buttons** is on in the menu).
+- **Calendars**: a Calendar widget shows all calendars, or only the ones you tick: this Mac's, grouped by account,
+  and the connected Google account's, including Google calendars that aren't ticked in Google Calendar. Each Calendar
+  widget has its own choice, so one can show work and another home. "All calendars" means all of this Mac's and the
+  Google calendars ticked in Google Calendar.
 
 Changes are saved as you make them, and open panels show them right away, without reloading. Undo and redo work as
 usual. **Use Built-in Screens…** in the toolbar's menu goes back to the five pages PadDeck comes with; undo brings
@@ -101,8 +105,10 @@ the agent says what's wrong.
 
 In the file, each widget has a `kind` (`clock`, `timer`, `calendar`, `mail`, `weather`, `cpu`, `memory`, `gpu`,
 `network`, `disks`, `system`, `nowPlaying`, `volume`, `sessions`, `aiUsage` or `button`) and its spot as `[column, row, width,
-height]`, counted from 0: `frame` on a 12 × 8 grid for landscape and `portrait` on an 8 × 12 grid. Buttons also have
-a `button` with `title`, `icon` (an SF Symbol name), `color` and `action`:
+height]`, counted from 0: `frame` on a 12 × 8 grid for landscape and `portrait` on an 8 × 12 grid. A calendar can
+have `calendars`, the calendars it shows, which the editor fills in: `mac:` and the calendar's identifier on this Mac,
+or `google:` and its ID in Google Calendar. Without it, it shows all of them. Buttons also have a `button` with
+`title`, `icon` (an SF Symbol name), `color` and `action`:
 
 ```json
 {"kind": "button", "frame": [0, 4, 2, 2], "portrait": [0, 6, 2, 2],
@@ -114,7 +120,8 @@ a `button` with `title`, `icon` (an SF Symbol name), `color` and `action`:
 
 The **Mail** widget shows how many unread conversations your inbox has, and the newest of them: who sent each one,
 its subject and when. Tap one to open it in Gmail on the Mac. With Google connected, the **Calendar** widget shows
-your Google calendars' events too (the ones ticked in Google Calendar), with the Mac's if you also allow those.
+your Google calendars' events too (the ones ticked in Google Calendar), with the Mac's if you also allow those. To
+show other calendars, or only some, choose them for the widget in the screen editor.
 
 PadDeck signs in to Google with an OAuth client of your own, which you create once in Google Cloud. It asks only to
 read: your email's metadata (labels and headers such as From and Subject, never what an email says) and your
@@ -155,7 +162,8 @@ Platform** instead:
 
 ### What PadDeck keeps, and how to stop it
 
-- It reads Gmail every minute and the calendars every five minutes, and only while an iPad shows those widgets.
+- It reads Gmail every minute and the calendars every five minutes, and only while an iPad shows those widgets. It
+  reads only the calendars the Calendar widgets show.
 - The OAuth client and the sign-in are in `~/Library/Application Support/PadDeck/google.json`, which only your user can
   read. Tokens never go to the iPad.
 - **Disconnect…** in the Google window, or `google disconnect`, revokes PadDeck's access at Google and deletes the

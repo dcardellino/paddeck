@@ -53,6 +53,13 @@ final class AgentController: ObservableObject {
                 return ScreenStorage.Loaded(layout: layouts.layout(), isCustom: false)
             })
     }
+    /// The calendars a Calendar widget can show, for the screen editor. `setUpGoogle` opens the Google window.
+    func calendarProvider(setUpGoogle: @escaping @MainActor () -> Void) -> CalendarProvider? {
+        guard let agent else { return nil }
+        return CalendarProvider(list: { await agent.calendarChoices() },
+                                requestMacAccess: { _ = await agent.requestMacCalendarAccess() },
+                                setUpGoogle: setUpGoogle)
+    }
     let machineName: String
 
     init() {

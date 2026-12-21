@@ -9,8 +9,10 @@ public struct ScreenEditor: View {
     @StateObject private var model: ScreenEditorModel
     private let allowsShellCommands: Bool
 
-    public init(storage: ScreenStorage, allowsShellCommands: Bool) {
-        _model = StateObject(wrappedValue: ScreenEditorModel(storage: storage, allowsShellCommands: allowsShellCommands))
+    /// `calendars` gives the calendars a Calendar widget can show.
+    public init(storage: ScreenStorage, allowsShellCommands: Bool, calendars: CalendarProvider? = nil) {
+        _model = StateObject(wrappedValue: ScreenEditorModel(storage: storage, allowsShellCommands: allowsShellCommands,
+                                                             calendars: calendars))
         self.allowsShellCommands = allowsShellCommands
     }
 

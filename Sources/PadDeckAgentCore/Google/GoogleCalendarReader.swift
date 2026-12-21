@@ -1,17 +1,17 @@
 import Foundation
 import PadDeckKit
 
-/// Reads the events of the Google calendars the user shows in Google Calendar, for the same window as the Mac's
-/// calendars: what's left of today, and tomorrow.
+/// Reads the events of the Google calendars the screens show, for the same window as the Mac's calendars: what's left
+/// of today, and tomorrow. "All calendars" means the ones the user ticks in Google Calendar.
 struct GoogleCalendarReader: Sendable {
     let http: GoogleHTTP
     let endpoints: GoogleEndpoints
 
-    func read(token: String, from start: Date, to end: Date, calendar: Calendar = .current) async throws -> [CalendarEvent] {
-        let list = try await http.get(CalendarList.self, GoogleOAuth.url(endpoints.calendar, "users/me/calendarList",
-                                                                         query: [("minAccessRole", "reader")]),
-                                      token: token, api: .calendar)
-        let shown = (list.items ?? []).filter(\.isShown)
+    /// The calendar list, and the events of the calendars `selection` shows.
+    func read(token: String, from start: Date, to end: Date, selection: CalendarSelection = .everything,
+              calendar: Calendar = .current) async throws -> (calendars: [Entry], events: [CalendarEvent]) {
+        let calendars = try await list(token: token)
+        let shown = calendars.filter { selection.reads($0) }
         let http = self.http
         let endpoints = self.endpoints
         let query = [("timeMin", Self.timestamp(start)), ("timeMax", Self.timestamp(end)), ("singleEvents", "true"),
@@ -34,7 +34,28 @@ struct GoogleCalendarReader: Sendable {
             for try await events in group { all += events }
             return all
         }
-        return events.filter { $0.end > start }.sorted { ($0.start, $0.title) < ($1.start, $1.title) }
+        return (calendars, events.filter { $0.end > start }.sorted { ($0.start, $0.title) < ($1.start, $1.title) })
+    }
+
+    /// The calendars in the user's list in Google Calendar.
+    func list(token: String) async throws -> [Entry] {
+        let url = GoogleOAuth.url(endpoints.calendar, "users/me/calendarList",
+                                  query: [("minAccessRole", "reader"), ("maxResults", "250")])
+        return try await http.get(CalendarList.self, url, token: token, api: .calendar).items ?? []
+    }
+
+    /// The listed calendars as the screen editor offers them: the primary one first, then by name.
+    static func choices(_ calendars: [Entry], account: String) -> [CalendarChoice] {
+        func title(_ entry: Entry) -> String { entry.name.isEmpty ? entry.id : entry.name }
+        return calendars.filter(\.isListed)
+            .sorted { first, second in
+                if (first.primary ?? false) != (second.primary ?? false) { return first.primary ?? false }
+                return title(first).localizedStandardCompare(title(second)) == .orderedAscending
+            }
+            .map { entry in
+                CalendarChoice(id: CalendarID.google(entry.id), name: title(entry), color: color(entry.backgroundColor),
+                               source: .google, account: account, inAll: entry.isShown)
+            }
     }
 
     // MARK: Google's answers
@@ -53,10 +74,11 @@ struct GoogleCalendarReader: Sendable {
         var primary: Bool?
         var deleted: Bool?
 
-        /// Shown in Google Calendar's list of calendars.
-        var isShown: Bool {
-            !(hidden ?? false) && !(deleted ?? false) && ((selected ?? false) || (primary ?? false))
-        }
+        /// In Google Calendar's list of calendars: not hidden from it, not deleted.
+        var isListed: Bool { !(hidden ?? false) && !(deleted ?? false) }
+
+        /// Listed and ticked in Google Calendar (the primary calendar counts as ticked): what "All calendars" shows.
+        var isShown: Bool { isListed && ((selected ?? false) || (primary ?? false)) }
 
         var name: String { summaryOverride ?? summary ?? "" }
     }
@@ -108,7 +130,8 @@ struct GoogleCalendarReader: Sendable {
         let location = event.location?.trimmingCharacters(in: .whitespacesAndNewlines)
         return CalendarEvent(id: "google:\(entry.id):\(event.id)", title: event.summary ?? "", start: start,
                              end: max(start, end), isAllDay: startMoment.date != nil, calendar: entry.name,
-                             color: color(entry.backgroundColor), location: location?.isEmpty == false ? location : nil)
+                             color: color(entry.backgroundColor), location: location?.isEmpty == false ? location : nil,
+                             calendarID: CalendarID.google(entry.id), onlyIfChosen: entry.isShown ? nil : true)
     }
 
     static func date(_ moment: Event.Moment, calendar: Calendar) -> Date? {
@@ -139,5 +162,13 @@ struct GoogleCalendarReader: Sendable {
         guard let text, text.count == 7, text.hasPrefix("#"),
               text.dropFirst().allSatisfy(\.isHexDigit) else { return nil }
         return text.uppercased()
+    }
+}
+
+extension CalendarSelection {
+    /// Whether the screens show this Google calendar: one widget shows all calendars and it's ticked in Google
+    /// Calendar, or a widget chose it.
+    func reads(_ entry: GoogleCalendarReader.Entry) -> Bool {
+        entry.isListed && ((all && entry.isShown) || chosen.contains(CalendarID.google(entry.id)))
     }
 }

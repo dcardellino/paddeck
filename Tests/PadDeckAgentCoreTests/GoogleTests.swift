@@ -177,7 +177,8 @@ import Testing
         #expect(timed == CalendarEvent(id: "google:jane@example.com:e1", title: "Standup",
                                        start: Date(timeIntervalSince1970: 1_797_841_800),
                                        end: Date(timeIntervalSince1970: 1_797_842_700), isAllDay: false,
-                                       calendar: "Jane", color: "#9FE1E7", location: "Room 4"))
+                                       calendar: "Jane", color: "#9FE1E7", location: "Room 4",
+                                       calendarID: "google:jane@example.com"))
 
         let allDay = try #require(try event(#"{"id":"e2","summary":"Holiday","start":{"date":"2026-12-24"},"end":{"date":"2026-12-25"}}"#))
         #expect(allDay.isAllDay)
@@ -205,25 +206,72 @@ import Testing
         #expect(try !shown(#"{"id":"c"}"#))
         #expect(try !shown(#"{"id":"d","selected":true,"hidden":true}"#))
         #expect(try !shown(#"{"id":"e","selected":true,"deleted":true}"#))
+        // Not ticked, but in the list: a widget can choose it.
+        let unticked = try JSONDecoder().decode(GoogleCalendarReader.Entry.self, from: Data(#"{"id":"f"}"#.utf8))
+        #expect(unticked.isListed && !unticked.isShown)
+        #expect(!CalendarSelection.everything.reads(unticked))
+        #expect(CalendarSelection(chosen: ["google:f"]).reads(unticked))
+        #expect(!CalendarSelection(chosen: ["mac:f"]).reads(unticked))
         #expect(GoogleCalendarReader.color("#zzzzzz") == nil)
         #expect(GoogleCalendarReader.color(nil) == nil)
     }
 
     @Test func macAndGoogleEventsShowOnce() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        func event(_ id: String, _ title: String, _ start: TimeInterval, _ end: TimeInterval, allDay: Bool = false)
-            -> CalendarEvent {
+        func event(_ id: String, _ title: String, _ start: TimeInterval, _ end: TimeInterval, allDay: Bool = false,
+                   in calendar: String) -> CalendarEvent {
             CalendarEvent(id: id, title: title, start: now.addingTimeInterval(start), end: now.addingTimeInterval(end),
-                          isAllDay: allDay, calendar: "", color: nil, location: nil)
+                          isAllDay: allDay, calendar: "", color: nil, location: nil, calendarID: calendar)
         }
-        let mac = [event("m1", "Standup", 600, 1500), event("m2", "Holiday", -3600, 82_799, allDay: true),
-                   event("m3", "Over", -7200, -3600)]
+        let mac = [event("m1", "Standup", 600, 1500, in: "mac:work"),
+                   event("m2", "Holiday", -3600, 82_799, allDay: true, in: "mac:home"),
+                   event("m3", "Over", -7200, -3600, in: "mac:work")]
         // The same account in the Mac's Calendar too: EventKit ends all-day events a second before midnight.
-        let google = [event("g1", "standup ", 600, 1500), event("g2", "Holiday", -3600, 82_800, allDay: true),
-                      event("g3", "Lunch", 3600, 7200), event("g4", "Over too", -7200, -60)]
-        #expect(Agent.merge(mac, google, now: now).map(\.id) == ["m2", "m1", "g3"])
+        let google = [event("g1", "standup ", 600, 1500, in: "google:jane"),
+                      event("g2", "Holiday", -3600, 82_800, allDay: true, in: "google:jane"),
+                      event("g3", "Lunch", 3600, 7200, in: "google:jane"),
+                      event("g4", "Over too", -7200, -60, in: "google:jane"),
+                      // One meeting in two Google calendars, and again in the first.
+                      event("g5", "Review", 9000, 9900, in: "google:jane"),
+                      event("g6", "Review", 9000, 9900, in: "google:team"),
+                      event("g7", "Review", 9000, 9900, in: "google:jane")]
+        let merged = Agent.merge(mac, google, now: now)
+        #expect(merged.map(\.id) == ["m2", "m1", "g3", "g5"])
+        // Shown once, but in each calendar's widget.
+        #expect(merged.map(\.alsoIn) == [["google:jane"], ["google:jane"], nil, ["google:team"]])
         #expect(Agent.merge(mac, google, now: now, limit: 2).map(\.id) == ["m2", "m1"])
-        #expect(Agent.merge([], google, now: now).map(\.id) == ["g2", "g1", "g3"])
+        #expect(Agent.merge([], google, now: now).map(\.id) == ["g2", "g1", "g3", "g5"])
+
+        // From a calendar that isn't ticked in Google Calendar: only for widgets that chose it, unless it's in
+        // another calendar too.
+        var market = event("h1", "Market", 3600, 7200, in: "google:holidays")
+        market.onlyIfChosen = true
+        var lunch = event("h2", "Lunch", 3600, 7200, in: "google:holidays")
+        lunch.onlyIfChosen = true
+        let ticked = Agent.merge([], [market, lunch, event("g3", "Lunch", 3600, 7200, in: "google:jane")], now: now)
+        #expect(ticked.map(\.id) == ["h1", "h2"])
+        #expect(ticked.map(\.onlyIfChosen) == [true, nil])
+        #expect(ticked.map(\.alsoIn) == [nil, ["google:jane"]])
+    }
+
+    @Test func calendarChoicesForTheEditor() throws {
+        let entries = try JSONDecoder().decode([GoogleCalendarReader.Entry].self, from: Data(#"""
+        [{"id": "team@group.calendar.google.com", "summary": "Team", "backgroundColor": "#f83a22", "selected": true},
+         {"id": "holidays@group.v.calendar.google.com", "summary": "Holidays", "backgroundColor": "#16a765"},
+         {"id": "jane@example.com", "summary": "jane@example.com", "summaryOverride": "Jane", "primary": true},
+         {"id": "gone@group.calendar.google.com", "summary": "Gone", "selected": true, "deleted": true},
+         {"id": "hidden@group.calendar.google.com", "summary": "Hidden", "selected": true, "hidden": true},
+         {"id": "nameless@group.calendar.google.com"}]
+        """#.utf8))
+        let choices = GoogleCalendarReader.choices(entries, account: "jane@example.com")
+        // The primary calendar first, then by name; not the deleted or hidden ones.
+        #expect(choices.map(\.name) == ["Jane", "Holidays", "nameless@group.calendar.google.com", "Team"])
+        #expect(choices.map(\.inAll) == [true, false, false, true])
+        #expect(choices.first == CalendarChoice(id: "google:jane@example.com", name: "Jane", color: nil,
+                                                source: .google, account: "jane@example.com", inAll: true))
+        #expect(choices[1].color == "#16A765")
+        #expect(CalendarChoices(calendars: choices, macAccess: .unavailable).shownByAll
+                == ["google:jane@example.com", "google:team@group.calendar.google.com"])
     }
 
     // MARK: The service, against a stand-in for Google
@@ -469,6 +517,62 @@ import Testing
         await service.stop()
     }
 
+    @Test func readsTheCalendarsTheScreensShow() async throws {
+        let fake = try await FakeGoogle.start()
+        defer { fake.stop() }
+        let (service, folder, recorder) = try Self.service(fake, signedIn: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let team = "google:team@group.calendar.google.com"
+        let holidays = "google:holidays@group.v.calendar.google.com"
+
+        // Widgets that chose calendars: one ticked in Google Calendar, one that isn't, and one of the Mac's.
+        service.setCalendarSelection(CalendarSelection(chosen: [team, holidays, "mac:work"]))
+        await service.refreshCalendar(force: true)
+        var events = try #require(recorder.calendar.last?.events)
+        #expect(events.map(\.title) == ["Team offsite", "Holiday market"])
+        #expect(events.map(\.calendarID) == [team, holidays])
+        // "All calendars" leaves out the holidays, which aren't ticked in Google Calendar.
+        #expect(events.map(\.onlyIfChosen) == [nil, true])
+        #expect(!fake.sync { $0.requests }.contains { $0.contains("/calendars/jane") })
+
+        // Another widget shows all calendars.
+        service.setCalendarSelection(CalendarSelection(all: true, chosen: [holidays]))
+        await service.refreshCalendar()
+        events = try #require(recorder.calendar.last?.events)
+        #expect(events.map(\.title) == ["Standup", "Team offsite", "Holiday market"])
+        // Never the calendar hidden from Google Calendar's list.
+        #expect(!fake.sync { $0.requests }.contains { $0.contains("/calendars/hidden") })
+
+        // The editor offers every calendar in the list.
+        let choices = await service.calendarChoices()
+        #expect(choices.state == .ok && choices.account == "jane@example.com" && choices.problem == nil)
+        #expect(choices.calendars.map(\.name) == ["Jane", "Holidays", "Team"])
+        #expect(choices.calendars.map(\.inAll) == [true, false, true])
+        #expect(choices.calendars.map(\.id) == ["google:jane@example.com", holidays, team])
+
+        // Google not answering: what's known, and why it's not more.
+        fake.sync { $0.calendarFails = true }
+        let failed = await service.calendarChoices()
+        #expect(failed.state == .unavailable)
+        #expect(failed.problem == "The Google Calendar API answered with an error (Backend Error).")
+        #expect(failed.calendars.map(\.name) == ["Jane", "Holidays", "Team"])
+    }
+
+    @Test func readsAgainWhenTheScreensChooseOtherCalendars() async throws {
+        let fake = try await FakeGoogle.start()
+        defer { fake.stop() }
+        let (service, folder, recorder) = try Self.service(fake, signedIn: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        await service.setTimings(mail: 60, calendar: 300, freshness: 20)
+        await service.start()
+        service.setInterest(mail: false, calendar: true)
+        try await eventually { recorder.calendar.last?.events.map(\.title) == ["Standup", "Team offsite"] }
+
+        service.setCalendarSelection(CalendarSelection(chosen: ["google:holidays@group.v.calendar.google.com"]))
+        try await eventually { recorder.calendar.last?.events.map(\.title) == ["Holiday market"] }
+        await service.stop()
+    }
+
     /// `paddeck-agent google connect` runs in another process; a running agent notices the file.
     @Test func noticesASignInFromAnotherProcess() async throws {
         let fake = try await FakeGoogle.start()
@@ -559,6 +663,75 @@ import Testing
 
         let sent = String(decoding: try JSONSerialization.data(withJSONObject: [mail, calendar]), as: UTF8.self)
         for secret in ["refresh-1", "access-1", "fake-secret"] { #expect(!sent.contains(secret)) }
+    }
+
+    /// Each Calendar widget shows the calendars chosen for it in the editor; the agent reads just those.
+    @Test func agentReadsTheCalendarsTheScreensChose() async throws {
+        let fake = try await FakeGoogle.start()
+        defer { fake.stop() }
+        let client = try GoogleClient(id: FakeGoogle.clientID, secret: "fake-secret")
+        let team = "google:team@group.calendar.google.com"
+        let holidays = "google:holidays@group.v.calendar.google.com"
+        let harness = try await WebPanelEndToEndTests.start { options, folder in
+            options.googleEnabled = true
+            options.googleEndpoints = .local(fake.base)
+            try GoogleAccountStore(url: folder.appendingPathComponent(GoogleAccountStore.fileName)).update {
+                $0.client = client
+                $0.account = GoogleAccount(email: "jane@example.com", refreshToken: "refresh-1",
+                                           scopes: GoogleScope.requested)
+            }
+            // One widget shows Team; the other the holidays, which aren't ticked in Google Calendar.
+            try PanelLayout(pages: [PanelPage(name: "Days", widgets: [
+                PanelWidget(kind: "calendar", frame: GridRect(x: 0, y: 0, width: 6, height: 5),
+                            portrait: GridRect(x: 0, y: 0, width: 8, height: 3), calendars: [team]),
+                PanelWidget(kind: "calendar", frame: GridRect(x: 6, y: 0, width: 6, height: 5),
+                            portrait: GridRect(x: 0, y: 3, width: 8, height: 3), calendars: [holidays]),
+            ])]).fileData().write(to: folder.appendingPathComponent(LayoutStore.fileName))
+        }
+        defer { harness.stop() }
+
+        let (paired, answer) = try await harness.post("api/pair", json: ["code": harness.pairing.code,
+                                                                         "name": "Test iPad", "model": "iPad"])
+        #expect(paired == 200)
+        let token = try #require(answer["token"] as? String)
+        let socket = harness.session.webSocketTask(with: URL(string: "wss://127.0.0.1:\(harness.web)/ws?token=\(token)")!)
+        socket.resume()
+        defer { socket.cancel(with: .goingAway, reason: nil) }
+        let messages = SocketReader(socket)
+        try await socket.send(.string(#"{"hello":{"_0":{"deviceID":"","deviceName":"Test iPad","model":"iPad","systemVersion":"Safari","appVersion":"web test","protocolVersion":1}}}"#))
+        _ = try await messages.next("welcome")
+        try await socket.send(.string(#"{"subscribe":{"topics":["calendar"]}}"#))
+
+        func titles(_ calendar: [String: Any]) -> [String] {
+            (calendar["events"] as? [[String: Any]] ?? []).compactMap { $0["title"] as? String }
+        }
+        let chosen = try await messages.next("calendar", matching: { $0["googleUpdated"] != nil })
+        #expect(titles(chosen) == ["Team offsite", "Holiday market"])
+        #expect((chosen["events"] as? [[String: Any]] ?? []).compactMap { $0["calendarID"] as? String } == [team, holidays])
+        #expect(!fake.sync { $0.requests }.contains { $0.contains("/calendars/jane") })
+
+        // What the editor offers: Google's calendars, and none of this Mac's (the harness keeps them off, so asking
+        // for them doesn't reach macOS).
+        let choices = await harness.agent.calendarChoices()
+        #expect(choices.macAccess == .unavailable)
+        #expect(await harness.agent.requestMacCalendarAccess() == .unavailable)
+        #expect(choices.google == .ok && choices.googleAccount == "jane@example.com" && choices.googleProblem == nil)
+        #expect(choices.calendars.map(\.id) == ["google:jane@example.com", holidays, team])
+
+        // The first widget shows all calendars now: the ones ticked in Google Calendar, read right away. The
+        // holidays are still read for the second, but not for widgets showing all calendars.
+        var layout = harness.agent.layouts.layout()
+        layout.pages[0].widgets[0].calendars = nil
+        try harness.agent.layouts.save(layout)
+        let all = try await messages.next("calendar", matching: { titles($0).contains("Standup") })
+        #expect(titles(all) == ["Standup", "Team offsite", "Holiday market"])
+        #expect((all["events"] as? [[String: Any]] ?? []).map { $0["onlyIfChosen"] as? Bool } == [nil, nil, true])
+
+        // No widget chooses the holidays anymore: the agent stops reading them.
+        layout.pages[0].widgets[1].calendars = nil
+        try harness.agent.layouts.save(layout)
+        let ticked = try await messages.next("calendar", matching: { !titles($0).contains("Holiday market") })
+        #expect(titles(ticked) == ["Standup", "Team offsite"])
     }
 
     // MARK: Helpers
@@ -691,6 +864,8 @@ final class FakeGoogle: @unchecked Sendable {
         var refuseRefresh = false
         var scope = GoogleScope.requested.joined(separator: " ")
         var gmailDisabled = false
+        /// The Calendar API answers with a server error.
+        var calendarFails = false
         /// The challenge of the sign-in in progress.
         var challenge: String?
 
@@ -803,9 +978,9 @@ final class FakeGoogle: @unchecked Sendable {
 
     private func api(_ request: HTTPRequest) -> HTTPResponse {
         let query = request.query.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "&")
-        let (access, disabled) = sync { (state: inout State) -> (String, Bool) in
+        let (access, disabled, calendarFails) = sync { (state: inout State) -> (String, Bool, Bool) in
             state.requests.append("GET \(request.path)\(query.isEmpty ? "" : "?\(query)")")
-            return (state.access, state.gmailDisabled)
+            return (state.access, state.gmailDisabled, state.calendarFails)
         }
         guard request.bearerToken == access else {
             return .json(["error": ["code": 401, "message": "Request had invalid authentication credentials.",
@@ -813,6 +988,9 @@ final class FakeGoogle: @unchecked Sendable {
         }
         let path = request.path.removingPercentEncoding ?? request.path
         if path.hasPrefix("/gmail/"), disabled { return .json(Self.serviceDisabled, status: 403) }
+        if path.hasPrefix("/calendar/"), calendarFails {
+            return .json(["error": ["code": 500, "message": "Backend Error"] as [String: Any]], status: 500)
+        }
         switch path {
         case "/gmail/v1/users/me/labels/INBOX":
             return .json(["id": "INBOX", "name": "INBOX", "type": "system", "threadsUnread": 2,
@@ -838,6 +1016,8 @@ final class FakeGoogle: @unchecked Sendable {
                 ["id": "team@group.calendar.google.com", "summary": "Team", "backgroundColor": "#f83a22",
                  "selected": true],
                 ["id": "hidden@group.calendar.google.com", "summary": "Hidden", "selected": true, "hidden": true],
+                // In the list, not ticked: read only when a widget chooses it.
+                ["id": "holidays@group.v.calendar.google.com", "summary": "Holidays", "backgroundColor": "#16a765"],
             ] as [[String: Any]]])
         case let events where events.hasPrefix("/calendar/v3/calendars/") && events.hasSuffix("/events"):
             let calendar = String(events.dropFirst("/calendar/v3/calendars/".count).dropLast("/events".count))
@@ -855,6 +1035,9 @@ final class FakeGoogle: @unchecked Sendable {
             ]
             case "team@group.calendar.google.com": [
                 ["id": "offsite", "summary": "Team offsite", "start": ["dateTime": at(3)], "end": ["dateTime": at(5)]],
+            ]
+            case "holidays@group.v.calendar.google.com": [
+                ["id": "market", "summary": "Holiday market", "start": ["dateTime": at(4)], "end": ["dateTime": at(6)]],
             ]
             default: [["id": "secret", "summary": "Hidden calendar", "start": ["dateTime": at(1)],
                        "end": ["dateTime": at(2)]]]

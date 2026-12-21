@@ -143,9 +143,26 @@ final class WebPanelUITests: XCTestCase {
                 XCTAssertTrue(labelContaining("Jürgen Müller").exists)
                 XCTAssertTrue(labelContaining("Review: new panel layout").exists)
                 XCTAssertFalse(labelContaining("Re: Lunch").exists, "An older message of the same conversation showed")
+                // This page's calendar shows the two Google calendars chosen for it, one of them not ticked in Google
+                // Calendar, and not the other one.
+                XCTAssertTrue(labelContaining("Holiday market").waitForExistence(timeout: 15),
+                              "The calendar chosen for the widget is missing")
+                XCTAssertTrue(labelContaining("Design review").exists)
+                XCTAssertFalse(labelContaining("Standup").exists, "A calendar that wasn't chosen showed")
             }
             try await Task.sleep(nanoseconds: 600_000_000)
             snapshot("35-new-screens")
+            if environment["PADDECK_GOOGLE"] != nil {
+                // The calendar showing all calendars leaves out the one not ticked in Google Calendar.
+                element("Later").tap()
+                XCTAssertTrue(labelContaining("Standup").waitForExistence(timeout: 5), "The calendar lost its events")
+                XCTAssertTrue(labelContaining("Design review").exists)
+                // (The page before fades out first.)
+                let left = await wait(timeout: 3) { !self.labelContaining("Holiday market").exists }
+                XCTAssertTrue(left, "All calendars showed one that isn't ticked in Google Calendar")
+                try await Task.sleep(nanoseconds: 600_000_000)
+                snapshot("36-all-calendars")
+            }
             element("AI").tap()
         }
 

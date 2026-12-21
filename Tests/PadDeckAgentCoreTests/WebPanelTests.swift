@@ -185,6 +185,16 @@ struct WebMessageShapeTests {
         #expect(first["start"] as? Double == 1_766_000_000_000)
         #expect(first["color"] as? String == "#1BADF8")
         #expect(first["location"] == nil)
+        #expect(first["calendarID"] == nil && first["alsoIn"] == nil && first["onlyIfChosen"] == nil)
+        var inTwo = event
+        inTwo.calendarID = "mac:A1"
+        inTwo.alsoIn = ["google:jane@example.com"]
+        inTwo.onlyIfChosen = true
+        let both = try #require(((try json(.calendar(CalendarSnapshot(access: .granted, events: [inTwo])))["calendar"]
+            as? [String: Any])?["_0"] as? [String: Any])?["events"] as? [[String: Any]])
+        #expect(both.first?["calendarID"] as? String == "mac:A1")
+        #expect(both.first?["alsoIn"] as? [String] == ["google:jane@example.com"])
+        #expect(both.first?["onlyIfChosen"] as? Bool == true)
         // Without Google, none of its fields.
         #expect(calendar["google"] == nil && calendar["googleUpdated"] == nil)
 

@@ -60,7 +60,8 @@ print(json.dumps({"timestamp": stamp, "type": "event_msg", "payload": {"type": "
 ' > "$WORK/codex/sessions/2026/12/19/rollout-ui-test.jsonl"
 
 # Changed screens for the test to save next to agent.json while the panel is open, as the menu-bar app's editor
-# does: "Today" renamed, and a new page with a button (a shell command, which the agent doesn't run here) and Gmail.
+# does: "Today" renamed, and a new page with a button (a shell command, which the agent doesn't run here), Gmail, and
+# a calendar showing two chosen Google calendars, one of them not ticked in Google Calendar.
 python3 -c '
 import json, sys
 layout = json.load(open("Sources/PadDeckAgentCore/Web/Static/layout.json"))
@@ -68,9 +69,11 @@ for page in layout["pages"]:
     if page["name"] == "Today":
         page["name"] = "Later"
 button = {"title": "Say Hi", "icon": "sparkles", "color": "teal", "action": {"shell": {"command": "true"}}}
+calendars = ["google:team@group.calendar.google.com", "google:holidays@group.v.calendar.google.com"]
 layout["pages"].append({"name": "Extra", "widgets": [
     {"kind": "button", "frame": [0, 0, 2, 2], "portrait": [0, 0, 2, 2], "button": button},
-    {"kind": "mail", "frame": [2, 0, 5, 5], "portrait": [2, 0, 6, 4]}]})
+    {"kind": "mail", "frame": [2, 0, 5, 5], "portrait": [2, 0, 6, 4]},
+    {"kind": "calendar", "frame": [7, 0, 5, 5], "portrait": [0, 4, 8, 4], "calendars": calendars}]})
 json.dump(layout, open(sys.argv[1], "w"), indent=1)
 ' "$WORK/layout-edited.json"
 

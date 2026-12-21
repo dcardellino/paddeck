@@ -127,6 +127,8 @@ public final class Agent: @unchecked Sendable {
 
     private var calendarMonitor: CalendarMonitor?
     private var calendarTimer: DispatchSourceTimer?
+    /// The calendars the screens' Calendar widgets show.
+    private var calendarSelection = CalendarSelection.everything
 
     /// Gmail and Google Calendar. Nil when turned off.
     public let google: GoogleService?
@@ -188,6 +190,7 @@ public final class Agent: @unchecked Sendable {
                 layouts.reload()
                 layouts.startWatching(queue: queue)
             }
+            updateCalendarSelection()
             if let google { Task { await google.start() } }
             emit(.devicesChanged(store.config.devices))
         }
@@ -403,6 +406,7 @@ public final class Agent: @unchecked Sendable {
         for session in sessions.values where session.kind == .web && session.deviceName != nil {
             session.channel.send(.layoutChanged(tag: current.tag))
         }
+        updateCalendarSelection()
     }
 
     private func broadcastWelcome() {
@@ -556,35 +560,99 @@ public final class Agent: @unchecked Sendable {
         return monitor
     }
 
+    /// The most events an iPad gets: plenty for the rest of today and tomorrow, in every widget.
+    static let eventLimit = 60
+
     private func calendarSnapshot() -> CalendarSnapshot {
         let now = Date()
         // Without the Mac's calendars, the panel shows Google's alone, or says the Mac's aren't available.
-        var snapshot = options.calendarEnabled ? calendar.snapshot(now: now) : CalendarSnapshot(access: .denied)
+        var snapshot = options.calendarEnabled ? calendar.snapshot(now: now, selection: calendarSelection)
+            : CalendarSnapshot(access: .denied)
         let google = googleCalendar
         snapshot.google = self.google == nil ? nil : google.state
         snapshot.googleAccount = google.account
         snapshot.googleUpdated = google.updated
         snapshot.googleProblem = google.problem
-        if !google.events.isEmpty {
-            snapshot.events = Self.merge(snapshot.events, google.events, now: now)
-        }
+        snapshot.events = Self.merge(snapshot.events, google.events, now: now)
         return snapshot
     }
 
-    /// The Mac's events and Google's, earliest first. An event on both (the same account added to the Mac's
-    /// Calendar too) is shown once.
-    static func merge(_ mac: [CalendarEvent], _ google: [CalendarEvent], now: Date, limit: Int = 24) -> [CalendarEvent] {
+    /// The Mac's events and Google's, earliest first. An event in two calendars (the same account added to the
+    /// Mac's Calendar too, or one meeting in two calendars) is shown once, with the other calendar in `alsoIn`, so
+    /// a widget showing either one shows it.
+    static func merge(_ mac: [CalendarEvent], _ google: [CalendarEvent], now: Date,
+                      limit: Int = eventLimit) -> [CalendarEvent] {
         let calendar = Calendar.current
-        var seen = Set<String>()
+        var seen: [String: Int] = [:]
         var merged: [CalendarEvent] = []
         for event in mac + google where event.end > now {
             let title = event.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             // EventKit ends an all-day event a second before midnight; Google at midnight.
             let key = event.isAllDay ? "\(title)|day|\(calendar.startOfDay(for: event.start).timeIntervalSince1970)"
                 : "\(title)|\(event.start.timeIntervalSince1970)|\(event.end.timeIntervalSince1970)"
-            if seen.insert(key).inserted { merged.append(event) }
+            guard let index = seen[key] else {
+                seen[key] = merged.count
+                merged.append(event)
+                continue
+            }
+            if let other = event.calendarID, other != merged[index].calendarID,
+               merged[index].alsoIn?.contains(other) != true {
+                merged[index].alsoIn = (merged[index].alsoIn ?? []) + [other]
+            }
+            // In a calendar "All calendars" shows, too.
+            if event.onlyIfChosen != true { merged[index].onlyIfChosen = nil }
         }
         return Array(merged.sorted { $0.start < $1.start }.prefix(limit))
+    }
+
+    /// Reads what the screens' Calendar widgets show, after the screens changed.
+    private func updateCalendarSelection() {
+        let selection = CalendarSelection(layouts.layout())
+        guard selection != calendarSelection else { return }
+        calendarSelection = selection
+        google?.setCalendarSelection(selection)
+        publishCalendar()
+    }
+
+    /// Asks macOS whether PadDeck may read this Mac's calendars, for the screen editor's button: macOS shows its
+    /// prompt, unless it was answered before. Returns once it's answered.
+    public func requestMacCalendarAccess() async -> CalendarAccess {
+        await withCheckedContinuation { (continuation: CheckedContinuation<CalendarAccess, Never>) in
+            queue.async { [self] in
+                guard options.calendarEnabled else { return continuation.resume(returning: .unavailable) }
+                let monitor = calendar
+                guard monitor.access == .notDetermined else { return continuation.resume(returning: monitor.access) }
+                emit(.log("The screen editor asked to show this Mac's calendars; macOS asks for permission."))
+                monitor.requestAccess { [weak self] _ in
+                    guard let self else { return continuation.resume(returning: monitor.access) }
+                    queue.async {
+                        self.publishCalendar()
+                        continuation.resume(returning: monitor.access)
+                    }
+                }
+            }
+        }
+    }
+
+    /// The calendars a Calendar widget can show, for the screen editor. Never asks macOS for calendar access.
+    public func calendarChoices() async -> CalendarChoices {
+        var choices = await withCheckedContinuation { (continuation: CheckedContinuation<CalendarChoices, Never>) in
+            queue.async { [self] in
+                guard options.calendarEnabled else {
+                    return continuation.resume(returning: CalendarChoices(macAccess: .unavailable))
+                }
+                let monitor = calendar
+                continuation.resume(returning: CalendarChoices(calendars: monitor.choices(), macAccess: monitor.access))
+            }
+        }
+        if let google {
+            let list = await google.calendarChoices()
+            choices.calendars += list.calendars
+            choices.google = list.state
+            choices.googleAccount = list.account
+            choices.googleProblem = list.problem
+        }
+        return choices
     }
 
     private func googleCalendarChanged(_ update: GoogleCalendarUpdate) {

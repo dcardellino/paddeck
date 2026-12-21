@@ -29,16 +29,41 @@ final class MemoryStorage: @unchecked Sendable {
     }
 }
 
+/// Counts calls, from any thread.
+final class Recorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var calls = 0
+
+    var count: Int { lock.withLock { calls } }
+
+    func record() { lock.withLock { calls += 1 } }
+}
+
 @MainActor
 @Suite("Screen editor")
 struct ScreenEditorTests {
     let memory: MemoryStorage
     let model: ScreenEditorModel
 
+    /// What the agent might list: two calendars on the Mac, two in Google (one not ticked in Google Calendar).
+    nonisolated static let calendars = CalendarChoices(calendars: [
+        CalendarChoice(id: "mac:home", name: "Home", color: "#34C759", source: .mac, account: "iCloud", inAll: true),
+        CalendarChoice(id: "mac:work", name: "Work", color: "#FF9500", source: .mac, account: "iCloud", inAll: true),
+        CalendarChoice(id: "google:jane@example.com", name: "Jane", color: "#9FE1E7", source: .google,
+                       account: "jane@example.com", inAll: true),
+        CalendarChoice(id: "google:holidays", name: "Holidays", color: "#16A765", source: .google,
+                       account: "jane@example.com", inAll: false),
+    ], macAccess: .granted, google: .ok, googleAccount: "jane@example.com")
+
     init() throws {
         memory = try MemoryStorage()
-        model = ScreenEditorModel(storage: memory.storage)
+        model = ScreenEditorModel(storage: memory.storage, calendars: CalendarProvider(list: { Self.calendars }))
         model.saveDelay = 0
+    }
+
+    func calendarWidget() throws -> UUID {
+        let today = try #require(model.layout.pages.first { $0.name == "Today" })
+        return try #require(today.widgets.first { $0.kind == "calendar" }?.id)
     }
 
     func settle() async {
@@ -158,9 +183,84 @@ struct ScreenEditorTests {
         #expect(KeyNames.isValid("f5") && KeyNames.isValid("k") && !KeyNames.isValid("ctrl"))
     }
 
+    @Test func choosesTheCalendarsAWidgetShows() async throws {
+        let id = try calendarWidget()
+        #expect(model.widget(id)?.calendars == nil)
+        await model.refreshCalendarChoices()
+        #expect(model.calendarChoices == Self.calendars)
+
+        // Choosing starts with what "All calendars" shows, so the iPad shows the same until a box is unticked.
+        model.setShowsAllCalendars(false, widget: id)
+        #expect(model.widget(id)?.calendars == ["mac:home", "mac:work", "google:jane@example.com"])
+        model.setCalendar("google:holidays", shown: true, widget: id)
+        model.setCalendar("mac:work", shown: false, widget: id)
+        #expect(model.widget(id)?.calendars == ["mac:home", "google:jane@example.com", "google:holidays"])
+        model.setShowsAllCalendars(false, widget: id)
+        #expect(model.widget(id)?.calendars == ["mac:home", "google:jane@example.com", "google:holidays"])
+        await settle()
+        #expect(String(decoding: try #require(memory.saved.last).fileData(), as: UTF8.self)
+            .contains(#""calendars": ["mac:home", "google:jane@example.com", "google:holidays"]"#))
+
+        model.undo()
+        #expect(model.widget(id)?.calendars == ["mac:home", "mac:work", "google:jane@example.com", "google:holidays"])
+        model.setShowsAllCalendars(true, widget: id)
+        #expect(model.widget(id)?.calendars == nil)
+        #expect(model.missingCalendars(widget: id) == [])
+    }
+
+    @Test func forgetsCalendarsThatAreGone() async throws {
+        // Google can't be reached: its calendars may only be out of reach. The Mac's list is complete.
+        let offline = CalendarChoices(calendars: Self.calendars.calendars.filter { $0.source == .mac },
+                                      macAccess: .granted, google: .unavailable, googleAccount: "jane@example.com",
+                                      googleProblem: "No internet.")
+        let model = ScreenEditorModel(storage: memory.storage, calendars: CalendarProvider(list: { offline }))
+        model.saveDelay = 0
+        let id = try calendarWidget()
+        model.updateWidget(id) { $0.calendars = ["mac:home", "mac:old", "google:jane@example.com", "typo"] }
+        #expect(model.missingCalendars(widget: id) == [], "nothing is known to be gone before the list is read")
+        await model.refreshCalendarChoices()
+        #expect(model.missingCalendars(widget: id) == ["mac:old", "typo"])
+        model.forgetMissingCalendars(widget: id)
+        #expect(model.widget(id)?.calendars == ["mac:home", "google:jane@example.com"])
+
+        #expect(CalendarPicker.hints(offline)
+                == [CalendarPicker.Hint(text: "Google’s calendars couldn’t be listed just now: No internet.")])
+        #expect(CalendarPicker.isIncomplete(offline))
+        #expect(CalendarPicker.hints(Self.calendars) == [])
+        #expect(!CalendarPicker.isIncomplete(Self.calendars))
+        #expect(CalendarPicker.hints(CalendarChoices(macAccess: .denied)).map(\.fix) == [.openPrivacySettings])
+        #expect(CalendarPicker.hints(CalendarChoices(macAccess: .unavailable)) == [])
+        #expect(CalendarPicker.hints(nil) == [])
+        #expect(CalendarPicker.groups(Self.calendars.calendars).map(\.title)
+                == ["This Mac · iCloud", "Google · jane@example.com"])
+    }
+
+    /// Nothing to choose from yet: the editor asks macOS for the Mac's calendars, and opens the Google window.
+    @Test func asksForTheMacsCalendarsAndOffersGoogle() async throws {
+        let mac = Recorder()
+        let google = Recorder()
+        let provider = CalendarProvider(
+            list: { mac.count > 0 ? CalendarChoices(calendars: Self.calendars.calendars.filter { $0.source == .mac },
+                                                   macAccess: .granted, google: .notConnected)
+                : CalendarChoices(macAccess: .notDetermined, google: .notConnected) },
+            requestMacAccess: { mac.record() },
+            setUpGoogle: { google.record() })
+        let model = ScreenEditorModel(storage: memory.storage, calendars: provider)
+        await model.refreshCalendarChoices()
+        #expect(model.calendarChoices?.calendars.isEmpty == true)
+        #expect(CalendarPicker.hints(model.calendarChoices).map(\.fix) == [.allowMac, .setUpGoogle])
+
+        await model.requestMacCalendarAccess()
+        #expect(mac.count == 1)
+        #expect(model.calendarChoices?.calendars.map(\.name) == ["Home", "Work"])
+        #expect(CalendarPicker.hints(model.calendarChoices).map(\.fix) == [.setUpGoogle])
+        model.setUpGoogle()
+        #expect(google.count == 1)
+    }
+
     /// Renders the editor offscreen, for looking at: set PADDECK_EDITOR_SNAPSHOTS to a folder.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["PADDECK_EDITOR_SNAPSHOTS"] != nil))
-    func rendersTheEditor() throws {
+    func rendersTheEditor() async throws {
         let folder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["PADDECK_EDITOR_SNAPSHOTS"] ?? "/tmp")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         _ = NSApplication.shared
@@ -180,11 +280,34 @@ struct ScreenEditorTests {
         model.selection = nil
         model.notice = "“AI” has no room for the Calendar widget. It needs 3 × 3 free cells in landscape and in portrait."
         try render("6-ai-portrait-notice", appearance: .darkAqua, to: folder)
+        model.notice = nil
+        model.orientation = .landscape
+        let calendar = try calendarWidget()
+        model.pageID = model.layout.pages.first { $0.name == "Today" }?.id
+        model.selection = calendar
+        await model.refreshCalendarChoices()
+        try render("7-calendar-all", appearance: .darkAqua, to: folder)
+        model.setShowsAllCalendars(false, widget: calendar)
+        model.setCalendar("mac:work", shown: false, widget: calendar)
+        model.setCalendar("google:holidays", shown: true, widget: calendar)
+        model.updateWidget(calendar) { $0.calendars?.append("mac:old") }
+        try render("8-calendar-chosen", appearance: .darkAqua, to: folder)
+        try render("9-calendar-chosen-light", appearance: .aqua, to: folder)
+
+        // Nothing to choose from yet.
+        let empty = ScreenEditorModel(storage: memory.storage, calendars: CalendarProvider(
+            list: { CalendarChoices(macAccess: .notDetermined, google: .notConnected) }))
+        empty.pageID = empty.layout.pages.first { $0.name == "Today" }?.id
+        empty.selection = empty.page?.widgets.first { $0.kind == "calendar" }?.id
+        await empty.refreshCalendarChoices()
+        try render("10-calendar-needs-access", appearance: .darkAqua, to: folder, model: empty)
     }
 
-    private func render(_ name: String, appearance: NSAppearance.Name, to folder: URL) throws {
+    private func render(_ name: String, appearance: NSAppearance.Name, to folder: URL,
+                        model: ScreenEditorModel? = nil) throws {
         let size = CGSize(width: 1240, height: 780)
-        let hosting = NSHostingView(rootView: ScreenEditorView(model: model).frame(width: size.width, height: size.height))
+        let hosting = NSHostingView(rootView: ScreenEditorView(model: model ?? self.model)
+            .frame(width: size.width, height: size.height))
         hosting.frame = CGRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled, .closable, .resizable],
                               backing: .buffered, defer: false)

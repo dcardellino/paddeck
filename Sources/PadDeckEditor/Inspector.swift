@@ -79,6 +79,9 @@ struct WidgetInspector: View {
                     }
                 }
             }
+            if widget.kind == "calendar" {
+                CalendarPicker(model: model, id: widget.id)
+            }
             Section {
                 Button("Duplicate") { model.duplicateSelected() }
                 Menu("Move to Page") {
@@ -144,6 +147,182 @@ struct ButtonEditor: View {
 
     private func field<Value>(_ key: String, _ path: WritableKeyPath<PanelButton, Value>) -> Binding<Value> {
         Binding(get: { button[keyPath: path] }, set: { value in update(key: key) { $0[keyPath: path] = value } })
+    }
+}
+
+/// Which calendars a Calendar widget shows: all of them, or the ones ticked.
+struct CalendarPicker: View {
+    @ObservedObject var model: ScreenEditorModel
+    let id: UUID
+    @State private var asking = false
+
+    private var chosen: [String]? { model.widget(id)?.calendars }
+    /// Whether there's a calendar to tick.
+    private var canChoose: Bool { model.calendarChoices?.calendars.isEmpty == false }
+
+    var body: some View {
+        Section("Calendars") {
+            Picker("Show", selection: Binding(get: { chosen == nil },
+                                              set: { model.setShowsAllCalendars($0, widget: id) })) {
+                Text("All calendars").tag(true)
+                Text("Only the ones ticked").tag(false)
+            }
+            .pickerStyle(.radioGroup)
+            // Choosing starts from the list, so it waits for calendars to choose from.
+            .disabled(chosen == nil && !canChoose)
+            if chosen == nil {
+                Note("All of this Mac’s calendars, and the Google calendars ticked in Google Calendar.")
+            } else if chosen?.isEmpty == true {
+                Note(canChoose ? "Tick at least one calendar, or the widget stays empty."
+                    : "There’s no calendar to tick yet, so the widget stays empty. Allow PadDeck to read your "
+                        + "calendars below, or show all calendars.")
+            }
+        }
+        .task(id: id) { await model.refreshCalendarChoices() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            // Back from macOS's prompt, System Settings or the Google window: list them again while some are missing.
+            if let choices = model.calendarChoices, Self.isIncomplete(choices) {
+                Task { await model.refreshCalendarChoices() }
+            }
+        }
+        if chosen != nil {
+            if let choices = model.calendarChoices {
+                ForEach(Array(Self.groups(choices.calendars).enumerated()), id: \.offset) { _, group in
+                    Section(group.title) {
+                        ForEach(group.calendars) { calendar in
+                            Toggle(isOn: Binding(get: { chosen?.contains(calendar.id) == true },
+                                                 set: { model.setCalendar(calendar.id, shown: $0, widget: id) })) {
+                                HStack(spacing: 7) {
+                                    Circle()
+                                        .fill(calendar.color.map { Color(hex: $0) } ?? Color.secondary)
+                                        .frame(width: 10, height: 10)
+                                    Text(calendar.name)
+                                }
+                            }
+                            .toggleStyle(.checkbox)
+                        }
+                    }
+                }
+                let missing = model.missingCalendars(widget: id)
+                if !missing.isEmpty {
+                    Section {
+                        Note(missing.count == 1 ? "One calendar chosen for this widget is gone."
+                            : "\(missing.count) calendars chosen for this widget are gone.")
+                        Button(missing.count == 1 ? "Forget It" : "Forget Them") {
+                            model.forgetMissingCalendars(widget: id)
+                        }
+                    }
+                }
+            } else {
+                Section {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("Looking for calendars…").foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        let hints = Self.hints(model.calendarChoices)
+        if !hints.isEmpty {
+            Section {
+                ForEach(hints) { hint in
+                    Note(hint.text)
+                    if let fix = hint.fix {
+                        Button(fix.title) { perform(fix) }
+                            .disabled(asking)
+                    }
+                }
+            }
+        }
+    }
+
+    private func perform(_ fix: Fix) {
+        switch fix {
+        case .allowMac:
+            asking = true
+            Task {
+                await model.requestMacCalendarAccess()
+                asking = false
+            }
+        case .openPrivacySettings:
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
+                NSWorkspace.shared.open(url)
+            }
+        case .setUpGoogle:
+            model.setUpGoogle()
+        }
+    }
+
+    /// The calendars by account, in the order they come.
+    static func groups(_ calendars: [CalendarChoice]) -> [(title: String, calendars: [CalendarChoice])] {
+        var groups: [(title: String, calendars: [CalendarChoice])] = []
+        for calendar in calendars {
+            let title = switch calendar.source {
+            case .mac: calendar.account.isEmpty ? "This Mac" : "This Mac · \(calendar.account)"
+            case .google: "Google · \(calendar.account)"
+            }
+            if groups.last?.title == title {
+                groups[groups.count - 1].calendars.append(calendar)
+            } else {
+                groups.append((title, [calendar]))
+            }
+        }
+        return groups
+    }
+
+    /// What lets PadDeck list more calendars.
+    enum Fix: Equatable {
+        case allowMac, openPrivacySettings, setUpGoogle
+
+        var title: String {
+            switch self {
+            case .allowMac: "Allow Access…"
+            case .openPrivacySettings: "Open Privacy Settings…"
+            case .setUpGoogle: "Set Up Google…"
+            }
+        }
+    }
+
+    struct Hint: Identifiable, Equatable {
+        var text: String
+        var fix: Fix?
+
+        var id: String { text }
+    }
+
+    /// Why calendars may be missing from the list, and what to do about it.
+    static func hints(_ choices: CalendarChoices?) -> [Hint] {
+        guard let choices else { return [] }
+        var hints: [Hint] = []
+        switch choices.macAccess {
+        case .notDetermined:
+            hints.append(Hint(text: "To show this Mac’s calendars, PadDeck needs your permission. macOS asks you once.",
+                              fix: .allowMac))
+        case .denied:
+            hints.append(Hint(text: "PadDeck isn’t allowed to read this Mac’s calendars. Turn it on in System "
+                + "Settings › Privacy & Security › Calendars.", fix: .openPrivacySettings))
+        case .granted, .unavailable:
+            break
+        }
+        switch choices.google {
+        case .notConnected:
+            hints.append(Hint(text: "Connect Google to show Google calendars too.", fix: .setUpGoogle))
+        case .unavailable:
+            hints.append(Hint(text: "Google’s calendars couldn’t be listed just now"
+                + (choices.googleProblem.map { ": \($0)" } ?? "."), fix: nil))
+        case .signInAgain, .notAllowed:
+            hints.append(Hint(text: choices.googleProblem ?? "Connect Google again to show Google calendars.",
+                              fix: .setUpGoogle))
+        case .ok, nil:
+            break
+        }
+        return hints
+    }
+
+    /// Whether PadDeck might list more calendars later: one of the accounts couldn't be listed.
+    static func isIncomplete(_ choices: CalendarChoices) -> Bool {
+        choices.macAccess == .notDetermined || choices.macAccess == .denied
+            || (choices.google != nil && choices.google != .ok)
     }
 }
 
