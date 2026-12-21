@@ -13,6 +13,11 @@ final class WebFiles: @unchecked Sendable {
     /// Files from a development folder are read on every request.
     private let live: Bool
     private var cache: [String: File] = [:]
+    private var cachedTag: String?
+
+    /// Where the panel's page says which version of these files it came with. The agent fills it in when it serves
+    /// the page.
+    static let tagPlaceholder = #"<meta name="paddeck-panel" content="">"#
 
     init(root: URL?) {
         if let root {
@@ -27,11 +32,37 @@ final class WebFiles: @unchecked Sendable {
     func file(named name: String) -> File? {
         guard Self.isValidName(name), let directory else { return nil }
         if !live, let cached = cache[name] { return cached }
-        guard let data = try? Data(contentsOf: directory.appendingPathComponent(name)) else { return nil }
+        guard var data = try? Data(contentsOf: directory.appendingPathComponent(name)) else { return nil }
+        if name == "index.html", let tag = tag() { data = Self.stamp(data, tag: tag) }
         let digest = SHA256.hash(data: data).prefix(12).map { String(format: "%02x", $0) }.joined()
         let file = File(data: data, contentType: Self.contentType(for: name), etag: "\"\(digest)\"")
         if !live { cache[name] = file }
         return file
+    }
+
+    /// The version of these files: a digest of all of them, so it changes when any of them does. A panel that
+    /// finds the agent serving another version (PadDeck was updated) reloads itself.
+    func tag() -> String? {
+        guard let directory else { return nil }
+        if !live, let cachedTag { return cachedTag }
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return nil }
+        var hash = SHA256()
+        for name in names.filter(Self.isValidName).sorted() {
+            guard let data = try? Data(contentsOf: directory.appendingPathComponent(name)) else { continue }
+            hash.update(data: Data("\(name)\n\(data.count)\n".utf8))
+            hash.update(data: data)
+        }
+        let tag = hash.finalize().prefix(12).map { String(format: "%02x", $0) }.joined()
+        if !live { cachedTag = tag }
+        return tag
+    }
+
+    /// The panel's page, saying which version of the files it came with.
+    static func stamp(_ page: Data, tag: String) -> Data {
+        let text = String(decoding: page, as: UTF8.self)
+        guard text.contains(tagPlaceholder) else { return page }
+        return Data(text.replacingOccurrences(of: tagPlaceholder,
+                                              with: #"<meta name="paddeck-panel" content="\#(tag)">"#).utf8)
     }
 
     /// Plain file names only: no folders, no hidden files.

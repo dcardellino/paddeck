@@ -7,10 +7,11 @@ import XCTest
 /// - the weather, with a simulated location
 /// - a Claude Code permission prompt answered on the iPad
 /// - a Safari relaunch
+/// - an update of PadDeck on the Mac, after which the panel reloads itself (but not while its timer runs)
 ///
 /// Run it with `scripts/web-test.sh`. The script starts the agent and passes the setup link and hook details in.
 /// It also adds the agent's certificate to the simulator's trust store once this test has photographed the
-/// untrusted setup page, as a person would by installing the profile.
+/// untrusted setup page, as a person would by installing the profile, and updates the agent when this test asks.
 final class WebPanelUITests: XCTestCase {
     private let environment = ProcessInfo.processInfo.environment
     private let pages = ["Home", "System", "Deck", "AI", "Today"]
@@ -175,6 +176,35 @@ final class WebPanelUITests: XCTestCase {
         XCTAssertTrue(restored, "The last page wasn't restored")
         try await Task.sleep(nanoseconds: 1_500_000_000)
         snapshot("40-relaunched")
+
+        // PadDeck is updated on the Mac: web-test.sh restarts the agent, which then serves the next version of the
+        // panel's files (it says so on screen). The panel reloads itself to match, but not while its timer runs.
+        if let update = environment["PADDECK_UPDATE_FILE"] {
+            let nextVersion = "The next version of the panel"
+            let timerPage = environment["PADDECK_EDITED_LAYOUT"] != nil ? "Later" : "Today"
+            element(timerPage).tap()
+            XCTAssertTrue(element("Start").waitForExistence(timeout: 5), "The timer is missing")
+            element("Start").tap()
+            XCTAssertTrue(element("Pause").waitForExistence(timeout: 5), "The timer didn't start")
+            FileManager.default.createFile(atPath: update, contents: Data())
+            XCTAssertTrue(labelContaining("Not reachable").waitForExistence(timeout: 20),
+                          "The panel didn't notice the agent stopping")
+            let back = await wait(timeout: 30) {
+                !self.labelContaining("Not reachable").exists && !self.element("Connecting…").exists
+            }
+            XCTAssertTrue(back, "The panel didn't reconnect to the updated agent")
+            // Longer than the panel waits between looks.
+            try await Task.sleep(nanoseconds: 4_500_000_000)
+            XCTAssertFalse(labelContaining(nextVersion).exists, "The panel reloaded while its timer ran")
+            XCTAssertTrue(element("Pause").exists, "The timer stopped")
+            element("Reset").tap()
+            XCTAssertTrue(labelContaining(nextVersion).waitForExistence(timeout: 20),
+                          "The panel didn't reload into the updated files")
+            let same = await wait(timeout: 10) { self.element(timerPage).isSelected }
+            XCTAssertTrue(same, "The panel left the page it was showing")
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+            snapshot("50-updated")
+        }
     }
 
     // MARK: Helpers

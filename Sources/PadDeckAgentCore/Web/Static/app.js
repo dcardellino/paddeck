@@ -223,6 +223,8 @@ function handle(message) {
       subscribe(true);
       // The screens may have changed while this iPad was away.
       if (value.layoutTag && value.layoutTag !== layoutTag) refreshLayout(value.layoutTag);
+      // And PadDeck itself, with this page's files.
+      checkForUpdate(value.panelTag);
       break;
     case 'stats':
       state.stats = value;
@@ -306,6 +308,54 @@ function setConnection(value) {
   panel.status.textContent = value === 'connected' ? '' : value === 'connecting' ? 'Connecting…' : 'Not reachable, retrying…';
   panel.dot.className = `status-dot ${value === 'connected' ? 'good' : value === 'connecting' ? 'warn' : 'bad'}`;
   updateWidgets('connection');
+}
+
+// MARK: Updates
+
+/// The version of the panel's files this page came with: the Mac writes it into the page.
+const PANEL_TAG = document.querySelector('meta[name="paddeck-panel"]')?.content || null;
+let pendingUpdate = null;
+let updateTimer = null;
+
+/// Gets the version of the panel's files the Mac serves. When it's another one (PadDeck was updated on the Mac), the
+/// page reloads to match, as soon as that loses nothing.
+function checkForUpdate(tag) {
+  pendingUpdate = tag && PANEL_TAG && tag !== PANEL_TAG && !reloadedRecently(tag) ? tag : null;
+  reloadWhenQuiet();
+}
+
+function reloadWhenQuiet() {
+  clearTimeout(updateTimer);
+  // Only while the Mac answers: without it, the reload would bring back the old files the iPad keeps.
+  if (!pendingUpdate || state.connection !== 'connected') return;
+  if (isBusy()) {
+    updateTimer = setTimeout(reloadWhenQuiet, 3000);
+    return;
+  }
+  try {
+    sessionStorage.setItem('paddeck.reloaded', `${pendingUpdate} ${Date.now()}`);
+  } catch {
+    return;
+  }
+  location.reload();
+}
+
+/// Whether this page reloaded for that version a moment ago, and didn't get it: it doesn't try again right away.
+function reloadedRecently(tag) {
+  try {
+    const [last, at] = (sessionStorage.getItem('paddeck.reloaded') ?? '').split(' ');
+    return last === tag && Date.now() - Number(at) < 10 * 60 * 1000;
+  } catch {
+    return true;
+  }
+}
+
+/// Whether reloading now would lose something: a permission prompt or the settings on screen, typing, or a
+/// widget's state, like a running timer.
+function isBusy() {
+  if (shownPrompt || (panel && !panel.sheetLayer.hidden)) return true;
+  if (document.activeElement?.matches?.('input, textarea, select')) return true;
+  return pages.some((page) => page?.widgets.some((widget) => widget.busy?.()));
 }
 
 // MARK: Pairing

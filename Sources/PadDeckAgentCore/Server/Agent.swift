@@ -397,7 +397,8 @@ public final class Agent: @unchecked Sendable {
                                             shellActions: store.config.allowShellActions,
                                             claudeHooks: claude?.hooksInstalled ?? false,
                                             media: media != nil),
-            layoutTag: layouts.current.tag)
+            layoutTag: layouts.current.tag,
+            panelTag: webFiles?.tag())
     }
 
     /// Open web panels fetch the new screens.

@@ -49,6 +49,9 @@ See [docs/PLAN.md](docs/PLAN.md) for the design, the security model and what com
 
 3. **Tap Share › Add to Home Screen.** The Home Screen copy opens full screen, keeps the screen on, and stays paired.
 
+When PadDeck on the Mac is updated, open panels reload themselves to match once they reconnect. They wait while the
+timer runs or is paused, while a permission prompt or the settings are open, and while you type.
+
 The agent serves the panel on port 47825 (HTTPS) and the setup page on port 47826 (plain HTTP, no secrets on it).
 `paddeck-agent certificate` prints the certificate authority. Its fingerprint is also shown by the setup page and by
 the Mac when pairing, so you can check you're trusting your own Mac. The certificate only works for `.local` names

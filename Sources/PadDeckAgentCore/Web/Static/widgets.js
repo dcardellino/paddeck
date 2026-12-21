@@ -221,7 +221,7 @@ function clock() {
 
 function timer(spec, ctx) {
   const initial = Math.min(180, Math.max(1, Math.round(Number(spec.timerMinutes) || 25))) * 60;
-  const model = { duration: initial, remaining: initial, endsAt: null, done: false };
+  const model = { duration: initial, remaining: initial, endsAt: null, done: false, doneAt: 0 };
   const display = h('div', { class: 'timer-time' });
   const toggle = h('button', { class: 'round-button primary' });
   const reset = h('button', { class: 'round-button', 'aria-label': 'Reset' }, icon('arrow.clockwise'));
@@ -277,11 +277,15 @@ function timer(spec, ctx) {
   render();
   return {
     el,
+    // Running, paused, or done a moment ago: a reload (when PadDeck was updated) waits, it would lose that.
+    busy: () => model.endsAt !== null
+      || (model.done ? Date.now() - model.doneAt < 10 * 60 * 1000 : model.remaining < model.duration),
     tick(now) {
       if (model.endsAt && left(now) <= 0) {
         model.endsAt = null;
         model.remaining = 0;
         model.done = true;
+        model.doneAt = now;
         chime();
         ctx.toast('The timer is done.');
       }

@@ -205,11 +205,15 @@ Built and tested:
   this Mac and from Google. Google calendars that aren't ticked in Google Calendar can be chosen too. The editor lists
   the calendars through the agent without asking macOS for access. The agent reads only what the widgets show. An
   event in two calendars is sent once, with the other calendar in `alsoIn`, so each widget filters on its own.
+- **Panels follow updates**: the agent writes a digest of the panel's files into the page it serves and into the
+  welcome (`panelTag`). A panel that reconnects to an agent serving other files reloads, once nothing would get lost
+  (a running or paused timer, a prompt or the settings on screen, typing), and only while the Mac answers. A reload
+  that didn't bring the new files isn't repeated for 10 minutes.
 - **Gmail and Google Calendar**: a Mail widget (unread count, newest unread conversations, tap to open in Gmail on
   the Mac), and Google's events in the Calendar widget, merged with the Mac's. The menu-bar app's **Google** window
   walks through creating the OAuth client, choosing its file and signing in; `paddeck-agent google` does the same.
   Tested against a stand-in for Google; not yet signed in to a real Google account.
-- `swift test` runs 107 tests. They cover real TLS connections, pairing, revocation, the web API and WebSocket
+- `swift test` runs 108 tests. They cover real TLS connections, pairing, revocation, the web API and WebSocket
   framing, the JSON shapes, the certificate checks, and permission prompts and plan usage end to end. Also the Codex
   log reader, and the status line wrapper, run through `/bin/sh` against commands with quotes, pipes, comments and
   exit codes. And screens: the layout file round-trips byte for byte, problems are found, widgets are placed, the
@@ -218,7 +222,8 @@ Built and tested:
   PKCE against RFC 7636's example, the client file, token and API errors, senders with encoded words, calendar
   events, and a stand-in for Google that the browser sign-in, token refresh, refused sign-ins, disconnecting and the
   panel's mail and calendar messages run against. And the calendars chosen per widget: the layout field, what the
-  agent reads for them, events in two calendars, and the editor's choosing.
+  agent reads for them, events in two calendars, and the editor's choosing. And the version of the panel's files
+  that the page and the welcome carry, before and after an update.
   `PADDECK_EDITOR_SNAPSHOTS=<folder> swift test --filter "rendersTheEditor|rendersTheGoogleWindow"` draws the
   editor and the Google window offscreen into PNGs.
   - `scripts/web-test.sh` drives Mobile Safari on the simulator against a real agent. It goes from an untrusted
@@ -227,7 +232,9 @@ Built and tested:
     and a Codex log written by the script. And it saves changed screens while the panel is open, then checks that a
     renamed page and a new page with a button show up without a reload, on the page it was showing. Gmail and
     Google's events come from `scripts/fake-google.py`. The new page's calendar shows only the two calendars chosen
-    for it, one of them not ticked in Google Calendar, which the calendar showing all calendars leaves out.
+    for it, one of them not ticked in Google Calendar, which the calendar showing all calendars leaves out. Last, it
+    updates the agent as a new build would (a restart, serving a changed copy of the panel's files) and checks that
+    the panel reloads itself into the new files, on the same page, but not while its timer runs.
 
 - **Shared package and agent**: protocol, TLS-PSK transport, pairing, Bonjour, stats sampler, media (Music/Spotify),
   actions, the Claude Code bridge and hook installer, and the `paddeck-agent` command line.

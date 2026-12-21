@@ -489,6 +489,55 @@ struct WebPanelEndToEndTests {
         #expect(try await messages.next("layoutChanged")["tag"] as? String == builtInTag)
     }
 
+    /// The panel's page says which version of the panel's files it came with, and the welcome which one the agent
+    /// serves: a panel that reconnects after PadDeck was updated sees that it runs older files, and reloads.
+    @Test func panelsSeeThatPadDeckWasUpdated() async throws {
+        let harness = try await Self.start { options, folder in
+            // A copy of the panel's files, to change as an update would.
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: staticFolder, to: folder.appendingPathComponent("Static"))
+            options.webRoot = folder.appendingPathComponent("Static")
+        }
+        defer { harness.stop() }
+        let (status, paired) = try await harness.post("api/pair", json: ["code": harness.pairing.code, "name": "Test iPad",
+                                                                         "model": "iPad"])
+        #expect(status == 200)
+        let token = try #require(paired["token"] as? String)
+        func page() async throws -> (tag: String?, etag: String?) {
+            let (_, headers, data) = try await harness.get("")
+            let text = String(decoding: data, as: UTF8.self)
+            let start = #"<meta name="paddeck-panel" content=""#
+            let tag = text.range(of: start).map { String(text[$0.upperBound...].prefix { $0 != "\"" }) }
+            return (tag, headers["etag"])
+        }
+        func welcomeTag() async throws -> String? {
+            let socket = harness.session.webSocketTask(with: URL(string: "wss://127.0.0.1:\(harness.web)/ws?token=\(token)")!)
+            socket.resume()
+            defer { socket.cancel() }
+            let messages = SocketReader(socket)
+            try await socket.send(.string(#"{"hello":{"_0":{"deviceID":"","deviceName":"Desk iPad","model":"iPad","systemVersion":"Safari","appVersion":"web test","protocolVersion":1}}}"#))
+            return (try await messages.next("welcome")["_0"] as? [String: Any])?["panelTag"] as? String
+        }
+
+        let before = try await page()
+        let tag = try #require(before.tag)
+        #expect(tag.count == 24 && tag.allSatisfy(\.isHexDigit))
+        #expect(try await welcomeTag() == tag)
+
+        // An update changes one of the files: the page, the same file, now comes with the new version.
+        let script = harness.folder.appendingPathComponent("Static/widgets.js")
+        try (try Data(contentsOf: script) + Data("\n// The next version.\n".utf8)).write(to: script)
+        let after = try await page()
+        let newTag = try #require(after.tag)
+        #expect(newTag != tag)
+        #expect(after.etag != before.etag)
+        #expect(try await harness.get("", headers: ["If-None-Match": before.etag ?? ""]).0 == 200)
+        #expect(try await welcomeTag() == newTag)
+        // The file itself keeps the placeholder.
+        let file = try String(contentsOf: harness.folder.appendingPathComponent("Static/index.html"), encoding: .utf8)
+        #expect(file.contains(WebFiles.tagPlaceholder))
+    }
+
     @Test func tooManyWrongCodesCloseThePairing() async throws {
         let harness = try await Self.start()
         defer { harness.stop() }
